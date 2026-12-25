@@ -75,7 +75,7 @@ impl HardwareTask {
             #[allow(non_snake_case)]
             #[unsafe(no_mangle)]
             #(#task_attrs)*
-            fn #task_irq_handler() {
+            unsafe extern "C" fn #task_irq_handler() {
                 #task_dispatch_call
             }
         })

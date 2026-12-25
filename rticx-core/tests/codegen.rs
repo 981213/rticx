@@ -208,7 +208,7 @@ fn codegen_expands_single_core_app() {
         quote! {
             # [allow (non_snake_case)]
             # [unsafe (no_mangle)]
-            fn UART () {
+            unsafe extern "C" fn UART () {
                 unsafe { UART_TASK . assume_init_mut () . exec () } ;
             }
         },
@@ -337,7 +337,7 @@ fn codegen_expands_multi_core_app() {
         quote! {
             # [allow (non_snake_case)]
             # [unsafe (no_mangle)]
-            fn UART0 () {
+            unsafe extern "C" fn UART0 () {
                 unsafe { UART_TASK0 . assume_init_mut () . exec () } ;
             }
         },
@@ -408,7 +408,7 @@ fn codegen_expands_multi_core_app() {
         quote! {
             # [allow (non_snake_case)]
             # [unsafe (no_mangle)]
-            fn UART1 () {
+            unsafe extern "C" fn UART1 () {
                 unsafe { UART_TASK1 . assume_init_mut () . exec () } ;
             }
         },
