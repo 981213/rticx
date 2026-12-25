@@ -16,26 +16,33 @@ impl CriticalSectionWakerRegistration {
     }
 
     pub fn register(&self, new_waker: &Waker) {
-        critical_section::with(|_| {
+        let old_waker = critical_section::with(|_| {
             let self_waker = unsafe { &mut *self.waker.get() };
 
             match self_waker {
-                Some(w2) if w2.will_wake(new_waker) => {}
-                _ => {
-                    if let Some(old_waker) = self_waker.replace(new_waker.clone()) {
-                        old_waker.wake()
-                    }
-                }
+                Some(w2) if w2.will_wake(new_waker) => None,
+                _ => self_waker.replace(new_waker.clone()),
             }
         });
+        if let Some(old_waker) = old_waker {
+            old_waker.wake();
+        }
     }
 
     pub fn wake(&self) {
+        let waker = critical_section::with(|_| {
+            let self_waker = unsafe { &mut *self.waker.get() };
+            self_waker.take()
+        });
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    pub fn clear(&self) {
         critical_section::with(|_| {
             let self_waker = unsafe { &mut *self.waker.get() };
-            if let Some(waker) = self_waker.take() {
-                waker.wake()
-            }
+            *self_waker = None;
         });
     }
 }

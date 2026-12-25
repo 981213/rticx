@@ -47,9 +47,7 @@
 //! ```
 
 pub mod channel;
-mod dropper;
 pub mod executor;
-mod wait_queue;
 mod waker_registration;
 pub mod yield_now;
 
