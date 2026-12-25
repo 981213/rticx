@@ -1,3 +1,3 @@
 [submodule "wiki"]
 	path = wiki
-	url = git@github.com:zakimadaoui/rtic-mc-experiments.wiki.git
+	url = https://github.com/rticx-rs/rticx.wiki.git
