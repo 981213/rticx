@@ -68,10 +68,28 @@ impl AppParameters {
                     "The `dispatchers` argument must be an array of interrupt paths, e.g. `dispatchers = [IRQ0, IRQ1]` or `dispatchers = [[IRQ0], [IRQ1]]` for per-core lists.",
                 ));
             };
+            let mut saw_flat = false;
+            let mut saw_nested = false;
             for (i, element) in arr.elems.iter().enumerate() {
                 match element {
-                    Expr::Path(path) => dispatchers.entry(0).or_default().push(path.path.clone()),
+                    Expr::Path(path) => {
+                        if saw_nested {
+                            return Err(syn::Error::new(
+                                path.span(),
+                                "Cannot mix flat interrupt paths and per-core arrays in `dispatchers`.",
+                            ));
+                        }
+                        saw_flat = true;
+                        dispatchers.entry(0).or_default().push(path.path.clone());
+                    }
                     Expr::Array(arr) => {
+                        if saw_flat {
+                            return Err(syn::Error::new(
+                                arr.span(),
+                                "Cannot mix flat interrupt paths and per-core arrays in `dispatchers`.",
+                            ));
+                        }
+                        saw_nested = true;
                         let irqs = arr
                             .elems
                             .iter()
@@ -116,12 +134,16 @@ impl AppParameters {
 
 /// Renames a parsed task attribute (`sw_task`/`async_task`) into the
 /// `#[task(...)]` attribute expected by the core pass.  The `spawn_by` and
-/// `capacity` keys are consumed by the pass, so they are removed; `task_trait`
-/// is added to point the core pass at the pass-specific task trait.
-pub fn into_task_attr(mut attr: RticAttr, trait_ident: Ident) -> RticAttr {
+/// `capacity` keys are consumed by the pass, so they are removed; `priority`
+/// is written explicitly so `rticx-core` observes the exact same priority even
+/// when omitted by the user, and `task_trait` points the core pass at the
+/// pass-specific task trait.
+pub fn into_task_attr(mut attr: RticAttr, trait_ident: Ident, priority: u16) -> RticAttr {
     attr.name = format_ident!("task");
     attr.elements.remove("spawn_by");
     attr.elements.remove("capacity");
+    let prio_expr: Expr = syn::parse_quote!(#priority);
+    attr.elements.insert("priority".into(), prio_expr);
     let trait_ty: Expr = syn::parse_quote!(#trait_ident);
     attr.elements.insert("task_trait".into(), trait_ty);
     attr
@@ -139,11 +161,24 @@ pub struct TaskParams {
 
 impl TaskParams {
     pub fn from_attr(attr: &mut RticAttr) -> syn::Result<Self> {
-        // `priority` and `core` are validated here but must remain in the
-        // attribute: the reconstructed `#[task(...)]` attribute carries them
-        // over to the core pass.  Only `spawn_by` and `capacity` are consumed
-        // (by `into_task_attr`).
-        let priority = parse_attr_int(attr, "priority", 0)?;
+        Self::from_attr_with_default_priority(attr, 1)
+    }
+
+    pub fn from_attr_with_default_priority(
+        attr: &mut RticAttr,
+        default_priority: u16,
+    ) -> syn::Result<Self> {
+        if let Some(binds_expr) = attr.get_expr("binds") {
+            return Err(syn::Error::new(
+                binds_expr.span(),
+                "`binds` is not valid on software/async tasks; bind interrupts via `dispatchers = [...]` or use `#[task(binds = ...)]`",
+            ));
+        }
+
+        // `priority` and `core` are validated here and carried over to the core
+        // pass in the reconstructed `#[task(...)]` attribute.  Only `spawn_by`
+        // and `capacity` are consumed (by `into_task_attr`).
+        let priority = parse_attr_int(attr, "priority", default_priority)?;
         let core = parse_attr_int(attr, "core", 0)?;
         // spawn_by defaults to the task's own core, unless the user chooses otherwise
         let spawn_by = parse_attr_int(attr, "spawn_by", core)?;
@@ -224,12 +259,12 @@ pub fn item_attrs(item: &Item) -> Option<&[Attribute]> {
     })
 }
 
-/// The implementor of an `impl <trait> for <type>` block whose trait name ends
-/// with `trait_ty` (e.g. `RticSwTask`).  The last path segment is matched so
+/// The implementor of an `impl <trait> for <type>` block whose trait ident
+/// matches `trait_ty` (e.g. `RticSwTask`).  The last path segment is matched so
 /// that qualified paths (e.g. `crate::RticSwTask`) are recognized too.
 pub fn get_task_implementor<'a>(impl_item: &'a ItemImpl, trait_ty: &str) -> Option<&'a Ident> {
     let (_, path, _) = impl_item.trait_.as_ref()?;
-    if !path.segments.last()?.ident.to_string().ends_with(trait_ty) {
+    if path.segments.last()?.ident != trait_ty {
         return None;
     }
     if let Type::Path(struct_type) = impl_item.self_ty.as_ref() {

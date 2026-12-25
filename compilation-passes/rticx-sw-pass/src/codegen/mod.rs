@@ -165,7 +165,9 @@ fn generate_dispatcher_tasks(sub_analysis: &SubAnalysis, queue_path: &Path) -> T
                 #prio_ty::#task_ident => {
                     let mut input_consumer = #task_inputs_queue.consumer();
                     let input = input_consumer.dequeue_unchecked();
-                    #task_static_handle.assume_init_mut().exec(input);
+                    (*core::ptr::addr_of_mut!(#task_static_handle))
+                        .assume_init_mut()
+                        .exec(input);
                 }
             }
         });

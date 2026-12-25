@@ -185,7 +185,7 @@ fn codegen_expands_single_core_sw_app() {
                         if exec . try_allocate () {
                             let mut input_consumer = unsafe { __rticx_internal__Foo__INPUTS . consumer () } ;
                             let input = unsafe { input_consumer . dequeue_unchecked () } ;
-                            let future = __rticx_async_Foo (unsafe { FOO . assume_init_mut () } , input ,) ;
+                            let future = __rticx_async_Foo (unsafe { (* core :: ptr :: addr_of_mut ! (FOO)) . assume_init_mut () } , input ,) ;
                             unsafe { exec . spawn (future) ; }
                             true
                         } else {

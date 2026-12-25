@@ -40,7 +40,7 @@ impl App {
         let app_mod_items = app_mod.content.take().unwrap_or_default().1;
         let mut sw_task_structs = Vec::new();
         let mut sw_task_impls: Vec<(Ident, ItemImpl)> = Vec::new();
-        let mut has_user_idle = false;
+        let mut user_idle_cores = std::collections::HashSet::new();
         let mut rest_of_code = Vec::with_capacity(app_mod_items.len());
 
         for item in app_mod_items {
@@ -58,8 +58,13 @@ impl App {
                     if let Some(attr_idx) = find_async_task_attr(&struct_.attrs) {
                         sw_task_structs.push((struct_, attr_idx))
                     } else {
-                        if struct_.attrs.iter().any(|a| a.path().is_ident("idle")) {
-                            has_user_idle = true;
+                        if let Some(idle_attr) =
+                            struct_.attrs.iter().find(|a| a.path().is_ident("idle"))
+                        {
+                            let parsed_idle = RticAttr::parse_from_attr(idle_attr)?;
+                            let idle_core =
+                                crate::parse::ast::parse_attr_int(&parsed_idle, "core", 0u32)?;
+                            user_idle_cores.insert(idle_core);
                         }
                         rest_of_code.push(Item::Struct(struct_))
                     }
@@ -86,9 +91,12 @@ impl App {
                 take_impl_for(&mut sw_task_impls, &task_struct.ident, ASYNC_TASK_TRAIT_TY)?;
 
             let mut attrs = RticAttr::parse_from_attr(&task_struct.attrs[attr_idx])?;
-            let params = TaskParams::from_attr(&mut attrs)?;
-            let task_attr =
-                into_task_attr(attrs, Ident::new(ASYNC_TASK_TRAIT_TY, Span::call_site()));
+            let params = TaskParams::from_attr_with_default_priority(&mut attrs, 0)?;
+            let task_attr = into_task_attr(
+                attrs,
+                Ident::new(ASYNC_TASK_TRAIT_TY, Span::call_site()),
+                params.priority,
+            );
             // Consume the original `#[async_task]` attribute: the
             // reconstructed `#[task(...)]` attribute replaces it in the
             // generated code.
@@ -157,17 +165,21 @@ impl App {
             })
         }
 
-        let has_prio_0 = sub_apps.iter().any(|sub| {
-            sub.sw_tasks
+        for sub in &sub_apps {
+            let core_has_prio_0 = sub
+                .sw_tasks
                 .iter()
                 .chain(sub.mc_sw_tasks.iter())
-                .any(|t| t.params.priority == 0)
-        });
-        if has_prio_0 && has_user_idle {
-            return Err(syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "Cannot define a custom `#[idle]` task when priority-0 async tasks are present. Use `#[post_init]` to spawn initial tasks instead.",
-            ));
+                .any(|t| t.params.priority == 0);
+            if core_has_prio_0 && user_idle_cores.contains(&sub.core) {
+                return Err(syn::Error::new(
+                    proc_macro2::Span::call_site(),
+                    format!(
+                        "Cannot define a custom `#[idle]` task on core {} when priority-0 async tasks are present on that core. Use `#[post_init]` to spawn initial tasks instead.",
+                        sub.core
+                    ),
+                ));
+            }
         }
 
         Ok(Self {

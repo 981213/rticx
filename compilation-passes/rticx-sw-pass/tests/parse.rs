@@ -118,7 +118,7 @@ fn sw_task_attr(args: TokenStream) -> RticAttr {
 fn task_params_defaults() {
     let mut attr = sw_task_attr(quote!());
     let params = TaskParams::from_attr(&mut attr).expect("valid attr");
-    assert_eq!(params.priority, 0);
+    assert_eq!(params.priority, 1);
     assert_eq!(params.core, 0);
     assert_eq!(params.spawn_by, 0);
     assert_eq!(params.capacity, 1);
@@ -256,8 +256,9 @@ fn parse_sw_task_without_impl() {
 }
 
 #[test]
-fn parse_custom_sw_trait_name_recognized() {
-    // The matcher accepts any trait whose name ends with `RticSwTask`.
+fn parse_unrelated_trait_with_suffix_is_not_captured() {
+    // Only the exact trait name `RticSwTask` (possibly qualified) is matched;
+    // unrelated traits like `MyRticSwTask` are left untouched in rest_of_code.
     let items = quote! {
         #[sw_task]
         struct Foo;
@@ -269,7 +270,8 @@ fn parse_custom_sw_trait_name_recognized() {
     let app = parse_app(common::single_core_args(), items).expect("valid app");
     let sub = &app.sub_apps[0];
     assert_eq!(sub.sw_tasks.len(), 1);
-    assert!(sub.sw_tasks[0].task_impl.is_some());
+    assert!(sub.sw_tasks[0].task_impl.is_none());
+    assert_eq!(app.rest_of_code.len(), 1);
 }
 
 #[test]
@@ -551,4 +553,37 @@ fn app_params_zero_cores_errors() {
 fn app_params_non_integer_cores_errors() {
     let args: TokenStream = quote!(device = mypac, cores = "two");
     assert_err_contains(parse_app_params(args), "`cores` must be an integer literal");
+}
+
+#[test]
+fn parse_sw_task_priority_zero_and_binds_error() {
+    let prio0 = quote! {
+        #[sw_task(priority = 0)]
+        struct Foo;
+    };
+    assert_err_contains(parse_app(common::single_core_args(), prio0), "priority = 0");
+
+    let with_binds = quote! {
+        #[sw_task(binds = IRQ0, priority = 1)]
+        struct Foo;
+    };
+    assert_err_contains(parse_app(common::single_core_args(), with_binds), "`binds`");
+}
+
+#[test]
+fn parse_sw_task_omitted_priority_propagates_explicitly_to_core() {
+    let items = quote! {
+        #[sw_task]
+        struct Foo;
+    };
+    let app = parse_app(common::single_core_args(), items).expect("valid app");
+    let task = &app.sub_apps[0].sw_tasks[0];
+    assert_eq!(task.params.priority, 1);
+    assert!(task.task_attr.elements.contains_key("priority"));
+}
+
+#[test]
+fn app_params_mixed_dispatchers_errors() {
+    let args: TokenStream = quote!(device = mypac, cores = 2, dispatchers = [IRQ0, [IRQ1]]);
+    assert_err_contains(parse_app_params(args), "Cannot mix");
 }

@@ -4,10 +4,11 @@
 //! (the extension).  These items are pass-internal plumbing, **not** a stable
 //! public API.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use proc_macro2::Span;
-use syn::{Ident, Path};
+use quote::ToTokens;
+use syn::{Ident, Path, spanned::Spanned};
 
 /// A priority group entry: (task ident, core allowed to spawn it, input queue capacity).
 pub type PriorityGroup = BTreeMap<u16, Vec<(Ident, u32, usize)>>;
@@ -64,6 +65,20 @@ pub fn assign_dispatchers(
     dispatchers: &[Path],
     dispatchers_span: Option<Span>,
 ) -> syn::Result<BTreeMap<u16, Path>> {
+    let mut seen_dispatchers = HashSet::new();
+    for dispatcher in dispatchers {
+        let key = dispatcher.to_token_stream().to_string();
+        if !seen_dispatchers.insert(key) {
+            return Err(syn::Error::new(
+                dispatcher.span(),
+                format!(
+                    "Duplicate dispatcher `{}` in `dispatchers = [...]`.",
+                    dispatcher.to_token_stream()
+                ),
+            ));
+        }
+    }
+
     let n_dispatchers = dispatchers.len();
     let n_priority_groups = tasks_priority_map.len();
     if n_dispatchers < n_priority_groups {

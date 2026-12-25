@@ -81,8 +81,22 @@ impl App {
             let task_impl = take_impl_for(&mut sw_task_impls, &task_struct.ident, SWT_TRAIT_TY)?;
 
             let mut attrs = RticAttr::parse_from_attr(&task_struct.attrs[attr_idx])?;
-            let params = TaskParams::from_attr(&mut attrs)?;
-            let task_attr = into_task_attr(attrs, Ident::new(SWT_TRAIT_TY, Span::call_site()));
+            let params = TaskParams::from_attr_with_default_priority(&mut attrs, 1)?;
+            if params.priority == 0 {
+                return Err(syn::Error::new(
+                    crate::parse::ast::int_span(&attrs, "priority")
+                        .unwrap_or_else(|| task_struct.ident.span()),
+                    format!(
+                        "Software task `{}` cannot have `priority = 0`; software tasks dispatch on hardware interrupts and require `priority >= 1`.",
+                        task_struct.ident
+                    ),
+                ));
+            }
+            let task_attr = into_task_attr(
+                attrs,
+                Ident::new(SWT_TRAIT_TY, Span::call_site()),
+                params.priority,
+            );
             // Consume the original `#[sw_task]` attribute: the reconstructed
             // `#[task(...)]` attribute replaces it in the generated code.
             task_struct.attrs.remove(attr_idx);

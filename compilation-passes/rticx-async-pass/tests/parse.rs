@@ -109,7 +109,7 @@ fn async_task_attr(args: TokenStream) -> RticAttr {
 #[test]
 fn task_params_defaults() {
     let mut attr = async_task_attr(quote!());
-    let params = TaskParams::from_attr(&mut attr).expect("valid attr");
+    let params = TaskParams::from_attr_with_default_priority(&mut attr, 0).expect("valid attr");
     assert_eq!(params.priority, 0);
     assert_eq!(params.core, 0);
     assert_eq!(params.spawn_by, 0);
@@ -207,7 +207,7 @@ fn parse_async_task_without_impl() {
 }
 
 #[test]
-fn parse_custom_async_trait_name_recognized() {
+fn parse_unrelated_async_trait_with_suffix_is_not_captured() {
     let items = quote! {
         #[async_task]
         struct Foo;
@@ -219,7 +219,8 @@ fn parse_custom_async_trait_name_recognized() {
     let app = parse_app(common::single_core_args(), items).expect("valid app");
     let sub = &app.sub_apps[0];
     assert_eq!(sub.sw_tasks.len(), 1);
-    assert!(sub.sw_tasks[0].task_impl.is_some());
+    assert!(sub.sw_tasks[0].task_impl.is_none());
+    assert_eq!(app.rest_of_code.len(), 1);
 }
 
 #[test]
@@ -392,6 +393,39 @@ fn parse_prio_0_without_user_idle_succeeds() {
     let sub = &app.sub_apps[0];
     assert_eq!(sub.sw_tasks.len(), 1);
     assert_eq!(sub.sw_tasks[0].params.priority, 0);
+}
+
+#[test]
+fn parse_omitted_priority_writes_zero_into_reconstructed_task_attr() {
+    let items = quote! {
+        #[async_task(shared = [counter])]
+        struct Foo;
+    };
+    let app = parse_app(common::single_core_args(), items).expect("valid app");
+    let task = &app.sub_apps[0].sw_tasks[0];
+    assert_eq!(task.params.priority, 0);
+    assert_eq!(
+        task.task_attr
+            .elements
+            .get("priority")
+            .map(|e| e.to_token_stream().to_string())
+            .as_deref(),
+        Some("0u16")
+    );
+}
+
+#[test]
+fn parse_prio_0_on_core0_allows_user_idle_on_core1() {
+    let items = quote! {
+        #[async_task(core = 0, priority = 0)]
+        struct Foo;
+
+        #[idle(core = 1)]
+        struct Core1Idle;
+    };
+    let app = parse_app(common::multi_core_args(), items)
+        .expect("prio-0 async task on core 0 should not conflict with #[idle(core = 1)]");
+    assert_eq!(app.sub_apps[0].sw_tasks.len(), 1);
 }
 
 // ---------------------------------------------------------------------------

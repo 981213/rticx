@@ -145,7 +145,7 @@ fn codegen_expands_single_core_sw_app() {
                                 Core0Prio2Tasks :: Foo => {
                                     let mut input_consumer = __rticx_internal__Foo__INPUTS . consumer () ;
                                     let input = input_consumer . dequeue_unchecked () ;
-                                    FOO . assume_init_mut () . exec (input) ;
+                                    (* core :: ptr :: addr_of_mut ! (FOO)) . assume_init_mut () . exec (input) ;
                                 }
                             }
                         }
@@ -336,7 +336,7 @@ fn codegen_expands_multi_core_sw_app() {
                                 Core0Prio2Tasks :: Task0 => {
                                     let mut input_consumer = __rticx_internal__Task0__INPUTS . consumer () ;
                                     let input = input_consumer . dequeue_unchecked () ;
-                                    TASK0 . assume_init_mut () . exec (input) ;
+                                    (* core :: ptr :: addr_of_mut ! (TASK0)) . assume_init_mut () . exec (input) ;
                                 }
                             }
                         }
@@ -416,7 +416,7 @@ fn codegen_expands_multi_core_sw_app() {
                                 Core1Prio3Tasks :: Cross => {
                                     let mut input_consumer = __rticx_internal__Cross__INPUTS . consumer () ;
                                     let input = input_consumer . dequeue_unchecked () ;
-                                    CROSS . assume_init_mut () . exec (input) ;
+                                    (* core :: ptr :: addr_of_mut ! (CROSS)) . assume_init_mut () . exec (input) ;
                                 }
                             }
                         }

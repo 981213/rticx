@@ -324,3 +324,15 @@ fn analysis_dispatcher_assignment_deterministic() {
         "IRQ1"
     );
 }
+
+#[test]
+fn analysis_duplicate_dispatcher_errors() {
+    let args: TokenStream = quote!(device = mypac, dispatchers = [IRQ0, IRQ0]);
+    let items = quote! {
+        #[sw_task(priority = 2)]
+        struct Foo;
+        #[sw_task(priority = 3)]
+        struct Bar;
+    };
+    assert_err_contains(analyze(args, items), "Duplicate dispatcher `IRQ0`");
+}

@@ -406,7 +406,9 @@ fn generate_dispatcher_tasks(
                             let mut input_consumer = unsafe { #task_inputs_queue.consumer() };
                             let input = unsafe { input_consumer.dequeue_unchecked() };
                             let future = #wrapper_fn(
-                                unsafe { #task_static_handle.assume_init_mut() },
+                                unsafe {
+                                    (*core::ptr::addr_of_mut!(#task_static_handle)).assume_init_mut()
+                                },
                                 input,
                             );
                             unsafe { exec.spawn(future); }
@@ -559,7 +561,9 @@ fn generate_idle_executor(
                     let mut input_consumer = unsafe { #task_inputs_queue.consumer() };
                     let input = unsafe { input_consumer.dequeue_unchecked() };
                     let future = #wrapper_fn(
-                        unsafe { #task_static_handle.assume_init_mut() },
+                        unsafe {
+                            (*core::ptr::addr_of_mut!(#task_static_handle)).assume_init_mut()
+                        },
                         input,
                     );
                     unsafe { exec.spawn(future); }
