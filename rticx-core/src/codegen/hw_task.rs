@@ -9,7 +9,11 @@ use crate::{
 
 impl RticTask {
     /// Generates task definition, Context struct, resource proxies and binds task to appropriate interrupt
-    pub fn generate_task_def(&self, shared_resources: Option<&SharedResources>) -> TokenStream2 {
+    pub fn generate_task_def(
+        &self,
+        shared_resources: Option<&SharedResources>,
+        num_cores: u32,
+    ) -> TokenStream2 {
         let task_ty = &self.task_struct.ident;
         let task_static_handle = &self.name_uppercase();
         let task_struct = &self.task_struct;
@@ -17,7 +21,8 @@ impl RticTask {
         let task_trait_check = rticx_functions::trait_check_call_for(self);
 
         let task_prio_impl = self.generate_priority_func();
-        let shared_mod = shared_resources.map(|shared| shared.generate_shared_for_task(self));
+        let shared_mod =
+            shared_resources.map(|shared| shared.generate_shared_for_task(self, num_cores));
         quote! {
             static mut #task_static_handle: core::mem::MaybeUninit<#task_ty> = core::mem::MaybeUninit::uninit();
             #task_struct
@@ -37,7 +42,7 @@ impl RticTask {
         }
         let task_ty = &self.name();
         let task_static_handle = &self.name_uppercase();
-        Some(quote! { #task_static_handle.write(#task_ty); })
+        Some(quote! { (*core::ptr::addr_of_mut!(#task_static_handle)).write(#task_ty); })
     }
 
     fn generate_priority_func(&self) -> TokenStream2 {
@@ -64,7 +69,7 @@ impl HardwareTask {
         let task_attrs = implementation.task_attrs(task_irq_handler.clone());
 
         let default_task_dispatch_call = quote! {
-            unsafe {#task_static_handle.assume_init_mut().exec()};
+            unsafe { (*core::ptr::addr_of_mut!(#task_static_handle)).assume_init_mut().exec() };
         };
 
         let task_dispatch_call = implementation

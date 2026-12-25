@@ -28,7 +28,7 @@ pub fn generate_task_inits_write_calls(
         let field_name = t.name_snakecase();
         let instance_name = t.name_uppercase();
         quote! {
-            #instance_name.write(#initializer_instance.#field_name);
+            (*core::ptr::addr_of_mut!(#instance_name)).write(#initializer_instance.#field_name);
         }
     });
     quote! {

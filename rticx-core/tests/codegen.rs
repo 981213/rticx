@@ -68,7 +68,7 @@ fn codegen_writes_generated_task_as_unit_literal() {
     assert_section_present(
         &generated,
         quote! {
-            unsafe { GEN_TASK . write (GenTask) ; }
+            unsafe { (* core :: ptr :: addr_of_mut ! (GEN_TASK)) . write (GenTask) ; }
         },
         "generated task literal write",
     );
@@ -126,6 +126,8 @@ fn codegen_expands_single_core_app() {
         &generated,
         quote! {
             static mut SHARED : core :: mem :: MaybeUninit < Shared > = core :: mem :: MaybeUninit :: uninit () ;
+            # [doc (hidden)]
+            static mut __rticx_core0_shared_initialized : bool = false ;
             struct Shared { pub counter : u32 , }
         },
         "shared resources definition",
@@ -156,8 +158,20 @@ fn codegen_expands_single_core_app() {
         &generated,
         quote! {
             impl UartTask {
-                pub fn shared (& self) -> __uart_task_shared_resources {
-                    __uart_task_shared_resources :: new ()
+                # [inline (always)]
+                pub fn shared (& mut self) -> __uart_task_shared_resources < '_ > {
+                    assert ! (
+                        unsafe { core :: ptr :: read (core :: ptr :: addr_of ! (__rticx_core0_shared_initialized)) } ,
+                        "shared resources cannot be accessed before `#[init]` completes"
+                    ) ;
+                    assert ! (
+                        core :: ptr :: eq (
+                            self as * const Self ,
+                            core :: ptr :: addr_of ! (UART_TASK) . cast :: < Self > () ,
+                        ) ,
+                        "shared resources can only be accessed from the framework-managed task instance"
+                    ) ;
+                    unsafe { __uart_task_shared_resources :: new () }
                 }
             }
         },
@@ -166,8 +180,8 @@ fn codegen_expands_single_core_app() {
     assert_section_present(
         &generated,
         quote! {
-            pub struct __uart_task_shared_resources {
-                pub counter : __counter_mutex < 2u16 > ,
+            pub struct __uart_task_shared_resources < 'a > {
+                pub counter : __counter_mutex < 'a , 2u16 > ,
             }
         },
         "task shared resources struct",
@@ -176,13 +190,17 @@ fn codegen_expands_single_core_app() {
     // ---- resource proxy for `counter` ----
     assert_section_present(
         &generated,
-        quote! { pub struct __counter_mutex < const TASK_PRIORITY : u16 > ; },
+        quote! {
+            pub struct __counter_mutex < 'a , const TASK_PRIORITY : u16 > (
+                core :: marker :: PhantomData < (& 'a mut () , * const ()) > ,
+            ) ;
+        },
         "resource proxy struct",
     );
     assert_section_present(
         &generated,
         quote! {
-            impl < const TASK_PRIORITY : u16 > RticMutex for __counter_mutex < TASK_PRIORITY > {
+            impl < 'a , const TASK_PRIORITY : u16 > RticMutex for __counter_mutex < 'a , TASK_PRIORITY > {
                 type ResourceType = u32 ;
                 fn lock < R > (& mut self , f : impl FnOnce (& mut Self :: ResourceType) -> R) -> R {
                     f (unsafe { & mut * resource_ptr })
@@ -194,9 +212,9 @@ fn codegen_expands_single_core_app() {
     assert_section_present(
         &generated,
         quote! {
-            impl < const TASK_PRIORITY : u16 > __counter_mutex < TASK_PRIORITY > {
+            impl < 'a , const TASK_PRIORITY : u16 > __counter_mutex < 'a , TASK_PRIORITY > {
                 # [inline (always)]
-                pub fn new () -> Self { Self }
+                unsafe fn new () -> Self { Self (core :: marker :: PhantomData) }
             }
         },
         "resource proxy constructor",
@@ -209,7 +227,7 @@ fn codegen_expands_single_core_app() {
             # [allow (non_snake_case)]
             # [unsafe (no_mangle)]
             unsafe extern "C" fn UART () {
-                unsafe { UART_TASK . assume_init_mut () . exec () } ;
+                unsafe { (* core :: ptr :: addr_of_mut ! (UART_TASK)) . assume_init_mut () . exec () } ;
             }
         },
         "hw task to irq binding",
@@ -235,11 +253,17 @@ fn codegen_expands_single_core_app() {
             fn main () -> ! {
                 __rticx_interrupt_free (|| {
                     let (__shared_resources , __task_inits) : (Shared , TaskInits) = init () ;
-                    unsafe { SHARED . write (__shared_resources) ; }
-                    unsafe { UART_TASK . write (__task_inits . uart_task) ; IDLE . write (__task_inits . idle) ; }
+                    unsafe {
+                        (* core :: ptr :: addr_of_mut ! (SHARED)) . write (__shared_resources) ;
+                        core :: ptr :: write (core :: ptr :: addr_of_mut ! (__rticx_core0_shared_initialized) , true) ;
+                    }
+                    unsafe {
+                        (* core :: ptr :: addr_of_mut ! (UART_TASK)) . write (__task_inits . uart_task) ;
+                        (* core :: ptr :: addr_of_mut ! (IDLE)) . write (__task_inits . idle) ;
+                    }
                 }) ;
                 unsafe {
-                    IDLE . assume_init_mut () . exec () ;
+                    (* core :: ptr :: addr_of_mut ! (IDLE)) . assume_init_mut () . exec () ;
                 }
             }
         },
@@ -310,6 +334,8 @@ fn codegen_expands_multi_core_app() {
         &generated,
         quote! {
             static mut SHARED0 : core :: mem :: MaybeUninit < Shared0 > = core :: mem :: MaybeUninit :: uninit () ;
+            # [doc (hidden)]
+            static mut __rticx_core0_shared_initialized : bool = false ;
             struct Shared0 { pub counter : u32 , }
         },
         "core0 shared resources definition",
@@ -338,14 +364,18 @@ fn codegen_expands_multi_core_app() {
             # [allow (non_snake_case)]
             # [unsafe (no_mangle)]
             unsafe extern "C" fn UART0 () {
-                unsafe { UART_TASK0 . assume_init_mut () . exec () } ;
+                unsafe { (* core :: ptr :: addr_of_mut ! (UART_TASK0)) . assume_init_mut () . exec () } ;
             }
         },
         "core0 hw task to irq binding",
     );
     assert_section_present(
         &generated,
-        quote! { pub struct __counter_mutex < const TASK_PRIORITY : u16 > ; },
+        quote! {
+            pub struct __core0_counter_mutex < 'a , const TASK_PRIORITY : u16 > (
+                core :: marker :: PhantomData < (& 'a mut () , * const ()) > ,
+            ) ;
+        },
         "core0 resource proxy struct",
     );
     assert_section_present(
@@ -365,11 +395,17 @@ fn codegen_expands_multi_core_app() {
             fn main () -> ! {
                 __rticx_interrupt_free (|| {
                     let (__shared_resources , __task_inits) : (Shared0 , TaskInitsCore0) = init0 () ;
-                    unsafe { SHARED0 . write (__shared_resources) ; }
-                    unsafe { UART_TASK0 . write (__task_inits . uart_task0) ; IDLE0 . write (__task_inits . idle0) ; }
+                    unsafe {
+                        (* core :: ptr :: addr_of_mut ! (SHARED0)) . write (__shared_resources) ;
+                        core :: ptr :: write (core :: ptr :: addr_of_mut ! (__rticx_core0_shared_initialized) , true) ;
+                    }
+                    unsafe {
+                        (* core :: ptr :: addr_of_mut ! (UART_TASK0)) . write (__task_inits . uart_task0) ;
+                        (* core :: ptr :: addr_of_mut ! (IDLE0)) . write (__task_inits . idle0) ;
+                    }
                 }) ;
                 unsafe {
-                    IDLE0 . assume_init_mut () . exec () ;
+                    (* core :: ptr :: addr_of_mut ! (IDLE0)) . assume_init_mut () . exec () ;
                 }
             }
         },
@@ -381,6 +417,8 @@ fn codegen_expands_multi_core_app() {
         &generated,
         quote! {
             static mut SHARED1 : core :: mem :: MaybeUninit < Shared1 > = core :: mem :: MaybeUninit :: uninit () ;
+            # [doc (hidden)]
+            static mut __rticx_core1_shared_initialized : bool = false ;
             struct Shared1 { pub counter : u32 , }
         },
         "core1 shared resources definition",
@@ -409,10 +447,19 @@ fn codegen_expands_multi_core_app() {
             # [allow (non_snake_case)]
             # [unsafe (no_mangle)]
             unsafe extern "C" fn UART1 () {
-                unsafe { UART_TASK1 . assume_init_mut () . exec () } ;
+                unsafe { (* core :: ptr :: addr_of_mut ! (UART_TASK1)) . assume_init_mut () . exec () } ;
             }
         },
         "core1 hw task to irq binding",
+    );
+    assert_section_present(
+        &generated,
+        quote! {
+            pub struct __core1_counter_mutex < 'a , const TASK_PRIORITY : u16 > (
+                core :: marker :: PhantomData < (& 'a mut () , * const ()) > ,
+            ) ;
+        },
+        "core1 resource proxy struct",
     );
     // The second entry point uses the `main_1` suffix produced by `MockCoreBackend::entry_name`.
     assert_section_present(
@@ -432,11 +479,17 @@ fn codegen_expands_multi_core_app() {
             fn main_1 () -> ! {
                 __rticx_interrupt_free (|| {
                     let (__shared_resources , __task_inits) : (Shared1 , TaskInitsCore1) = init1 () ;
-                    unsafe { SHARED1 . write (__shared_resources) ; }
-                    unsafe { UART_TASK1 . write (__task_inits . uart_task1) ; IDLE1 . write (__task_inits . idle1) ; }
+                    unsafe {
+                        (* core :: ptr :: addr_of_mut ! (SHARED1)) . write (__shared_resources) ;
+                        core :: ptr :: write (core :: ptr :: addr_of_mut ! (__rticx_core1_shared_initialized) , true) ;
+                    }
+                    unsafe {
+                        (* core :: ptr :: addr_of_mut ! (UART_TASK1)) . write (__task_inits . uart_task1) ;
+                        (* core :: ptr :: addr_of_mut ! (IDLE1)) . write (__task_inits . idle1) ;
+                    }
                 }) ;
                 unsafe {
-                    IDLE1 . assume_init_mut () . exec () ;
+                    (* core :: ptr :: addr_of_mut ! (IDLE1)) . assume_init_mut () . exec () ;
                 }
             }
         },

@@ -129,7 +129,7 @@ impl<'a> CodeGen<'a> {
         let idle_task_def = app
             .idle
             .as_ref()
-            .map(|idle| idle.generate_task_def(app.shared.as_ref()));
+            .map(|idle| idle.generate_task_def(app.shared.as_ref(), args.cores));
 
         // user post_init function, called after the critical section
         let user_post_init_call = app.post_init.as_ref().map(|pi| {
@@ -150,7 +150,7 @@ impl<'a> CodeGen<'a> {
         let task_defs = app
             .tasks
             .iter()
-            .map(|task| task.generate_task_def(app.shared.as_ref()));
+            .map(|task| task.generate_task_def(app.shared.as_ref(), args.cores));
         let generated_task_init_calls: Vec<_> = app
             .tasks
             .iter()
@@ -184,12 +184,15 @@ impl<'a> CodeGen<'a> {
         } else {
             generate_task_inits_write_calls(&analysis.late_resource_tasks, &user_task_inits_var)
         };
-        let shared_resource_ty = shared.map(|s| &s.strct.ident);
-
-        let init_system = if let Some(shared_resource_ty) = shared_resource_ty {
+        let init_system = if let Some(shared) = shared {
+            let shared_resource_ty = &shared.strct.ident;
+            let shared_init_flag = shared.init_flag_ident();
             quote! {
                 let (__shared_resources, #user_task_inits_var) : (#shared_resource_ty, #task_inits_ident) = #init_fn_ident(); // call to init and get shared and local resources inits
-                unsafe {#shared_resources_handle.write(__shared_resources);} // init shared resources
+                unsafe {
+                    (*core::ptr::addr_of_mut!(#shared_resources_handle)).write(__shared_resources);
+                    core::ptr::write(core::ptr::addr_of_mut!(#shared_init_flag), true);
+                } // init shared resources
                 #user_task_inits_writes
             }
         } else {
@@ -302,14 +305,14 @@ fn generate_idle_call(idle: Option<&IdleTask>, wfi: Option<TokenStream2>) -> Tok
     let idle_ty = idle.name();
     let idle_instance_name = idle.name_uppercase();
     let write = if idle.args.init_generated {
-        quote! { #idle_instance_name.write(#idle_ty); }
+        quote! { (*core::ptr::addr_of_mut!(#idle_instance_name)).write(#idle_ty); }
     } else {
         quote! {}
     };
     quote! {
         unsafe {
             #write
-            #idle_instance_name.assume_init_mut().exec();
+            (*core::ptr::addr_of_mut!(#idle_instance_name)).assume_init_mut().exec();
         }
     }
 }

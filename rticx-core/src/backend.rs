@@ -57,8 +57,10 @@ pub trait CorePassBackend {
     /// struct implementing the `RticMutex` internal trait:
     ///
     /// ```rust
-    /// struct __resource1_mutex<const TASK_PRIORITY: u16>;
-    /// impl<const TASK_PRIORITY: u16> RticMutex for __resource1_mutex<TASK_PRIORITY> {
+    /// struct __resource1_mutex<'a, const TASK_PRIORITY: u16>(
+    ///     core::marker::PhantomData<(&'a mut (), *const ())>,
+    /// );
+    /// impl<'a, const TASK_PRIORITY: u16> RticMutex for __resource1_mutex<'a, TASK_PRIORITY> {
     ///     type ResourceType = R1Type;
     ///     // this is what `incomplete_lock_fn` already contains
     ///     fn lock<R>(&mut self, f: impl FnOnce(&mut Self::ResourceType) -> R) -> R {
