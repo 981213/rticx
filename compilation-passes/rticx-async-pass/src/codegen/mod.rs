@@ -403,8 +403,7 @@ fn generate_dispatcher_tasks(
                             )
                         };
                         if exec.try_allocate() {
-                            #[allow(static_mut_refs)]
-                            let mut input_consumer = unsafe { #task_inputs_queue.split().1 };
+                            let mut input_consumer = unsafe { #task_inputs_queue.consumer() };
                             let input = unsafe { input_consumer.dequeue_unchecked() };
                             let future = #wrapper_fn(
                                 unsafe { #task_static_handle.assume_init_mut() },
@@ -460,11 +459,11 @@ fn generate_dispatcher_tasks(
 
                 #[doc(hidden)]
                 #[allow(non_upper_case_globals)]
-                static mut #ready_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
+                static #ready_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
 
                 #[doc(hidden)]
                 #[allow(non_upper_case_globals)]
-                static mut #overflow_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
+                static #overflow_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
 
                 #[doc(hidden)]
                 fn #install_fn(task: #prio_ty) -> bool {
@@ -480,8 +479,9 @@ fn generate_dispatcher_tasks(
                 impl RticTask for #dispatcher_task_ty {
                     fn exec(&mut self) {
                         unsafe {
-                            let (mut ovf_producer, mut ovf_consumer) = #overflow_queue_name.split();
-                            let mut ready_consumer = #ready_queue_name.split().1;
+                            let mut ovf_producer = #overflow_queue_name.producer();
+                            let mut ovf_consumer = #overflow_queue_name.consumer();
+                            let mut ready_consumer = #ready_queue_name.consumer();
 
                             // Phase A: drain the ready queue. Spawns whose task
                             // is still running are deferred to the overflow queue.
@@ -556,8 +556,7 @@ fn generate_idle_executor(
                     )
                 };
                 if exec.try_allocate() {
-                    #[allow(static_mut_refs)]
-                    let mut input_consumer = unsafe { #task_inputs_queue.split().1 };
+                    let mut input_consumer = unsafe { #task_inputs_queue.consumer() };
                     let input = unsafe { input_consumer.dequeue_unchecked() };
                     let future = #wrapper_fn(
                         unsafe { #task_static_handle.assume_init_mut() },
@@ -609,11 +608,11 @@ fn generate_idle_executor(
 
         #[doc(hidden)]
         #[allow(non_upper_case_globals)]
-        static mut #ready_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
+        static #ready_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
 
         #[doc(hidden)]
         #[allow(non_upper_case_globals)]
-        static mut #overflow_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
+        static #overflow_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
 
         #[doc(hidden)]
         fn #install_fn(task: #prio_ty) -> bool {
@@ -629,8 +628,8 @@ fn generate_idle_executor(
             fn exec(&mut self) -> ! {
                 loop {
                     unsafe {
-                        let (mut ovf_producer, mut ovf_consumer) = #overflow_queue_name.split();
-                        let mut ready_consumer = #ready_queue_name.split().1;
+                        let mut ovf_producer = #overflow_queue_name.producer();
+                        let mut ready_consumer = #ready_queue_name.consumer();
 
                         // Phase A: drain the ready queue. Spawns whose task is
                         // still running are deferred to the overflow queue.
@@ -647,7 +646,8 @@ fn generate_idle_executor(
                     unsafe {
                         // Phase B: futures may have completed during polling.
                         // Install deferred spawns into the freed slots.
-                        let (mut ovf_producer, mut ovf_consumer) = #overflow_queue_name.split();
+                        let mut ovf_producer = #overflow_queue_name.producer();
+                        let mut ovf_consumer = #overflow_queue_name.consumer();
                         let mut deferred: [Option<#prio_ty>; #sum_capacity] =
                             [None; #sum_capacity];
                         let mut deferred_len = 0usize;

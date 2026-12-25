@@ -99,8 +99,9 @@ pub trait SwPassBackend {
     /// The generated code uses this path as `#queue_path<T, N>` (type
     /// position) and `#queue_path::new()` (expression position).  The
     /// concrete type must support the same API as `rticx_spsc::Queue`:
-    /// a const `new()` constructor, `split()` into producer/consumer halves,
-    /// `enqueue` / `dequeue`, and `_unchecked` variants.
+    /// a const `new()` constructor, `Sync` when `T: Send`, `producer()` /
+    /// `consumer()` handle accessors, `enqueue` / `dequeue`, and `_unchecked`
+    /// variants.
     ///
     /// Typical implementation for a distribution:
     /// ```ignore

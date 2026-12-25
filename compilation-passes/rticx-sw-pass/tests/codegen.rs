@@ -96,14 +96,13 @@ fn codegen_expands_single_core_sw_app() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Foo__INPUTS : rticx :: export :: Queue < < Foo as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Foo__INPUTS : rticx :: export :: Queue < < Foo as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
             impl Foo {
                 pub fn spawn (input : < Foo as RticSwTask > :: SpawnInput) -> Result < () , < Foo as RticSwTask > :: SpawnInput > {
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . split () . 0 } ;
-                    let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . split () . 0 } ;
                     __rticx_interrupt_free (| | -> Result < () , < Foo as RticSwTask > :: SpawnInput > {
                         if unsafe { ! __rticx_sw_system_initialized } { return Err (input) ; }
+                        let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . producer () } ;
+                        let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
                         unsafe { ready_producer . enqueue_unchecked (Core0Prio2Tasks :: Foo) } ;
                         __rticx_local_irq_pend (mypac :: Interrupt :: IRQ0) ;
@@ -131,7 +130,7 @@ fn codegen_expands_single_core_sw_app() {
 
             #[doc (hidden)]
             #[allow (non_upper_case_globals)]
-            static mut __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 2usize > = rticx :: export :: Queue :: new () ;
 
             #[doc (hidden)]
             #[task (binds = IRQ0 , priority = 2u16 , core = 0 , init = generated)]
@@ -140,11 +139,11 @@ fn codegen_expands_single_core_sw_app() {
             impl RticTask for Core0Priority2Dispatcher {
                 fn exec (& mut self) {
                     unsafe {
-                        let mut ready_consumer = __rticx_internal__Core0Prio2Tasks__RQ . split () . 1 ;
+                        let mut ready_consumer = __rticx_internal__Core0Prio2Tasks__RQ . consumer () ;
                         while let Some (task) = ready_consumer . dequeue () {
                             match task {
                                 Core0Prio2Tasks :: Foo => {
-                                    let mut input_consumer = __rticx_internal__Foo__INPUTS . split () . 1 ;
+                                    let mut input_consumer = __rticx_internal__Foo__INPUTS . consumer () ;
                                     let input = input_consumer . dequeue_unchecked () ;
                                     FOO . assume_init_mut () . exec (input) ;
                                 }
@@ -197,7 +196,7 @@ fn codegen_sizes_input_and_ready_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Big__INPUTS : rticx :: export :: Queue < < Big as RticSwTask > :: SpawnInput , 4usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Big__INPUTS : rticx :: export :: Queue < < Big as RticSwTask > :: SpawnInput , 4usize > = rticx :: export :: Queue :: new () ;
         },
         "capacity-3 input queue",
     );
@@ -206,7 +205,7 @@ fn codegen_sizes_input_and_ready_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Small__INPUTS : rticx :: export :: Queue < < Small as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Small__INPUTS : rticx :: export :: Queue < < Small as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
         },
         "default-capacity input queue",
     );
@@ -215,7 +214,7 @@ fn codegen_sizes_input_and_ready_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 5usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 5usize > = rticx :: export :: Queue :: new () ;
         },
         "ready queue sized by capacity sum",
     );
@@ -289,15 +288,14 @@ fn codegen_expands_multi_core_sw_app() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Task0__INPUTS : rticx :: export :: Queue < < Task0 as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Task0__INPUTS : rticx :: export :: Queue < < Task0 as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
             impl Task0 {
                 pub fn spawn (input : < Task0 as RticSwTask > :: SpawnInput) -> Result < () , < Task0 as RticSwTask > :: SpawnInput > {
                     if mock_current_core_id () != 0 { return Err (input) ; }
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe { __rticx_internal__Task0__INPUTS . split () . 0 } ;
-                    let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . split () . 0 } ;
                     __rticx_interrupt_free (| | -> Result < () , < Task0 as RticSwTask > :: SpawnInput > {
                         if unsafe { ! __rticx_sw_system_initialized } { return Err (input) ; }
+                        let mut inputs_producer = unsafe { __rticx_internal__Task0__INPUTS . producer () } ;
+                        let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
                         unsafe { ready_producer . enqueue_unchecked (Core0Prio2Tasks :: Task0) } ;
                         __rticx_local_irq_pend_core0 (mypac :: Interrupt :: IRQ0) ;
@@ -318,7 +316,7 @@ fn codegen_expands_multi_core_sw_app() {
 
             #[doc (hidden)]
             #[allow (non_upper_case_globals)]
-            static mut __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 2usize > = rticx :: export :: Queue :: new () ;
 
             #[doc (hidden)]
             #[task (binds = IRQ0 , priority = 2u16 , core = 0 , init = generated)]
@@ -332,11 +330,11 @@ fn codegen_expands_multi_core_sw_app() {
             impl RticTask for Core0Priority2Dispatcher {
                 fn exec (& mut self) {
                     unsafe {
-                        let mut ready_consumer = __rticx_internal__Core0Prio2Tasks__RQ . split () . 1 ;
+                        let mut ready_consumer = __rticx_internal__Core0Prio2Tasks__RQ . consumer () ;
                         while let Some (task) = ready_consumer . dequeue () {
                             match task {
                                 Core0Prio2Tasks :: Task0 => {
-                                    let mut input_consumer = __rticx_internal__Task0__INPUTS . split () . 1 ;
+                                    let mut input_consumer = __rticx_internal__Task0__INPUTS . consumer () ;
                                     let input = input_consumer . dequeue_unchecked () ;
                                     TASK0 . assume_init_mut () . exec (input) ;
                                 }
@@ -363,7 +361,7 @@ fn codegen_expands_multi_core_sw_app() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Cross__INPUTS : rticx :: export :: Queue < < Cross as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Cross__INPUTS : rticx :: export :: Queue < < Cross as RticSwTask > :: SpawnInput , 2usize > = rticx :: export :: Queue :: new () ;
             impl Cross {
                 /// Cross-core spawn: enqueue `input` to this task, which executes on
                 /// `core`, from the core specified using `spawn_by`.
@@ -375,11 +373,10 @@ fn codegen_expands_multi_core_sw_app() {
                 /// `Err(Some(input))` is also returned when the caller is not executing on the `spawn_by` core. (in Multicore)
                 pub fn cross_spawn (input : < Cross as RticSwTask > :: SpawnInput) -> Result < () , Option< < Cross as RticSwTask > :: SpawnInput > > {
                     if mock_current_core_id () != 0 { return Err (Some (input)) ; }
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe { __rticx_internal__Cross__INPUTS . split () . 0 } ;
-                    let mut ready_producer = unsafe { __rticx_internal__Core1Prio3Tasks__RQ . split () . 0 } ;
                     __rticx_interrupt_free (| | -> Result < () ,Option< < Cross as RticSwTask > :: SpawnInput> > {
                         if unsafe { ! __rticx_sw_system_initialized } { return Err (Some(input)) ; }
+                        let mut inputs_producer = unsafe { __rticx_internal__Cross__INPUTS . producer () } ;
+                        let mut ready_producer = unsafe { __rticx_internal__Core1Prio3Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input).map_err(Option::Some) ? ;
                         unsafe { ready_producer . enqueue_unchecked (Core1Prio3Tasks :: Cross) } ;
                         __rticx_cross_irq_pend_core1 (mypac :: Interrupt :: IRQ1).map_err(|_| None)
@@ -399,7 +396,7 @@ fn codegen_expands_multi_core_sw_app() {
 
             #[doc (hidden)]
             #[allow (non_upper_case_globals)]
-            static mut __rticx_internal__Core1Prio3Tasks__RQ : rticx :: export :: Queue < Core1Prio3Tasks , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core1Prio3Tasks__RQ : rticx :: export :: Queue < Core1Prio3Tasks , 2usize > = rticx :: export :: Queue :: new () ;
 
             #[doc (hidden)]
             #[task (binds = IRQ1 , priority = 3u16 , core = 1 , init = generated)]
@@ -413,11 +410,11 @@ fn codegen_expands_multi_core_sw_app() {
             impl RticTask for Core1Priority3Dispatcher {
                 fn exec (& mut self) {
                     unsafe {
-                        let mut ready_consumer = __rticx_internal__Core1Prio3Tasks__RQ . split () . 1 ;
+                        let mut ready_consumer = __rticx_internal__Core1Prio3Tasks__RQ . consumer () ;
                         while let Some (task) = ready_consumer . dequeue () {
                             match task {
                                 Core1Prio3Tasks :: Cross => {
-                                    let mut input_consumer = __rticx_internal__Cross__INPUTS . split () . 1 ;
+                                    let mut input_consumer = __rticx_internal__Cross__INPUTS . consumer () ;
                                     let input = input_consumer . dequeue_unchecked () ;
                                     CROSS . assume_init_mut () . exec (input) ;
                                 }

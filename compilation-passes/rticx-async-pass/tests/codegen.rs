@@ -124,15 +124,14 @@ fn codegen_expands_single_core_sw_app() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Foo__INPUTS : rticx :: export :: Queue < < Foo as RticAsyncTask > :: SpawnInput , 2usize > =
+            static __rticx_internal__Foo__INPUTS : rticx :: export :: Queue < < Foo as RticAsyncTask > :: SpawnInput , 2usize > =
                 rticx :: export :: Queue :: new () ;
             impl Foo {
                 pub fn spawn (input : < Foo as RticAsyncTask > :: SpawnInput) -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . split () . 0 } ;
-                    let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . split () . 0 } ;
                     __rticx_interrupt_free (| | -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
                         if unsafe { ! __rticx_async_system_initialized } { return Err (input) ; }
+                        let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . producer () } ;
+                        let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
                         unsafe { ready_producer . enqueue_unchecked (Core0Prio2Tasks :: Foo) } ;
                         __rticx_local_irq_pend (mypac :: Interrupt :: IRQ0) ;
@@ -166,7 +165,7 @@ fn codegen_expands_single_core_sw_app() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Core0Prio2Tasks__OQ : rticx :: export :: Queue < Core0Prio2Tasks , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio2Tasks__OQ : rticx :: export :: Queue < Core0Prio2Tasks , 2usize > = rticx :: export :: Queue :: new () ;
         },
         "overflow queue",
     );
@@ -184,8 +183,7 @@ fn codegen_expands_single_core_sw_app() {
                             )
                         } ;
                         if exec . try_allocate () {
-                            #[allow(static_mut_refs)]
-                            let mut input_consumer = unsafe { __rticx_internal__Foo__INPUTS . split () . 1 } ;
+                            let mut input_consumer = unsafe { __rticx_internal__Foo__INPUTS . consumer () } ;
                             let input = unsafe { input_consumer . dequeue_unchecked () } ;
                             let future = __rticx_async_Foo (unsafe { FOO . assume_init_mut () } , input ,) ;
                             unsafe { exec . spawn (future) ; }
@@ -276,7 +274,7 @@ fn codegen_sizes_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Big__INPUTS : rticx :: export :: Queue < < Big as RticAsyncTask > :: SpawnInput , 4usize > =
+            static __rticx_internal__Big__INPUTS : rticx :: export :: Queue < < Big as RticAsyncTask > :: SpawnInput , 4usize > =
                 rticx :: export :: Queue :: new () ;
         },
         "capacity-3 input queue",
@@ -286,7 +284,7 @@ fn codegen_sizes_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Small__INPUTS : rticx :: export :: Queue < < Small as RticAsyncTask > :: SpawnInput , 2usize > =
+            static __rticx_internal__Small__INPUTS : rticx :: export :: Queue < < Small as RticAsyncTask > :: SpawnInput , 2usize > =
                 rticx :: export :: Queue :: new () ;
         },
         "default-capacity input queue",
@@ -296,7 +294,7 @@ fn codegen_sizes_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 5usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio2Tasks__RQ : rticx :: export :: Queue < Core0Prio2Tasks , 5usize > = rticx :: export :: Queue :: new () ;
         },
         "ready queue sized by capacity sum",
     );
@@ -305,7 +303,7 @@ fn codegen_sizes_queues_from_capacity() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Core0Prio2Tasks__OQ : rticx :: export :: Queue < Core0Prio2Tasks , 5usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio2Tasks__OQ : rticx :: export :: Queue < Core0Prio2Tasks , 5usize > = rticx :: export :: Queue :: new () ;
         },
         "overflow queue sized by capacity sum",
     );
@@ -392,7 +390,7 @@ fn codegen_expands_multi_core_sw_app() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Task0__INPUTS : rticx :: export :: Queue
+            static __rticx_internal__Task0__INPUTS : rticx :: export :: Queue
         },
         "core0 inputs queue",
     );
@@ -588,15 +586,14 @@ fn codegen_expands_prio_0_executor() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Foo__INPUTS : rticx :: export :: Queue < < Foo as RticAsyncTask > :: SpawnInput , 2usize > =
+            static __rticx_internal__Foo__INPUTS : rticx :: export :: Queue < < Foo as RticAsyncTask > :: SpawnInput , 2usize > =
                 rticx :: export :: Queue :: new () ;
             impl Foo {
                 pub fn spawn (input : < Foo as RticAsyncTask > :: SpawnInput) -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . split () . 0 } ;
-                    let mut ready_producer = unsafe { __rticx_internal__Core0Prio0Tasks__RQ . split () . 0 } ;
                     __rticx_interrupt_free (| | -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
                         if unsafe { ! __rticx_async_system_initialized } { return Err (input) ; }
+                        let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . producer () } ;
+                        let mut ready_producer = unsafe { __rticx_internal__Core0Prio0Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
                         unsafe { ready_producer . enqueue_unchecked (Core0Prio0Tasks :: Foo) } ;
                         Ok (())
@@ -618,7 +615,7 @@ fn codegen_expands_prio_0_executor() {
     assert_section_present(
         &generated,
         quote! {
-            static mut __rticx_internal__Core0Prio0Tasks__OQ : rticx :: export :: Queue < Core0Prio0Tasks , 2usize > = rticx :: export :: Queue :: new () ;
+            static __rticx_internal__Core0Prio0Tasks__OQ : rticx :: export :: Queue < Core0Prio0Tasks , 2usize > = rticx :: export :: Queue :: new () ;
         },
         "prio-0 overflow queue",
     );
@@ -634,7 +631,7 @@ fn codegen_expands_prio_0_executor() {
     assert_section_present(
         &generated,
         quote! {
-            let mut ready_consumer = __rticx_internal__Core0Prio0Tasks__RQ . split () . 1 ;
+            let mut ready_consumer = __rticx_internal__Core0Prio0Tasks__RQ . consumer () ;
             while let Some (task) = ready_consumer . dequeue () {
                 if ! __rticx_internal__Core0Prio0Tasks__try_install (task) {
                     unsafe { ovf_producer . enqueue_unchecked (task) } ;

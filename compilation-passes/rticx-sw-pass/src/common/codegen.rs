@@ -171,7 +171,7 @@ pub fn generate_spawn_api(p: &SpawnApiParams) -> TokenStream {
 
     if p.cross {
         quote! {
-            static mut #task_inputs_queue: #queue_path<#inputs_ty, #queue_buffer_size> = #queue_path::new();
+            static #task_inputs_queue: #queue_path<#inputs_ty, #queue_buffer_size> = #queue_path::new();
 
             impl #task_name {
                 /// Cross-core spawn: enqueue `input` to this task, which executes on
@@ -184,14 +184,13 @@ pub fn generate_spawn_api(p: &SpawnApiParams) -> TokenStream {
                 /// `Err(Some(input))` is also returned when the caller is not executing on the `spawn_by` core. (in Multicore)
                 pub fn cross_spawn(input : #inputs_ty) -> Result<(), Option<#inputs_ty>> {
                     #core_check
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe {#task_inputs_queue.split().0};
-                    let mut ready_producer = unsafe {#ready_queue_name.split().0};
                     // need to protect by a critical section because many producers of different priorities can spawn/enqueue this task
                     #critical_section_fn(|| -> Result<(), Option<#inputs_ty>>  {
                         if unsafe { !#system_initialized_flag } {
                             return Err(Some(input));
                         }
+                        let mut inputs_producer = unsafe { #task_inputs_queue.producer() };
+                        let mut ready_producer = unsafe { #ready_queue_name.producer() };
                         // enqueue inputs
                         inputs_producer.enqueue(input).map_err(Option::Some)?;
                         // enqueue task to ready queue
@@ -204,19 +203,18 @@ pub fn generate_spawn_api(p: &SpawnApiParams) -> TokenStream {
         }
     } else {
         quote! {
-            static mut #task_inputs_queue: #queue_path<#inputs_ty, #queue_buffer_size> = #queue_path::new();
+            static #task_inputs_queue: #queue_path<#inputs_ty, #queue_buffer_size> = #queue_path::new();
 
             impl #task_name {
                 pub fn spawn(input : #inputs_ty) -> Result<(), #inputs_ty> {
                     #core_check
-                    #[allow(static_mut_refs)]
-                    let mut inputs_producer = unsafe {#task_inputs_queue.split().0};
-                    let mut ready_producer = unsafe {#ready_queue_name.split().0};
                     // need to protect by a critical section because many producers of different priorities can spawn/enqueue this task
                     #critical_section_fn(|| -> Result<(), #inputs_ty>  {
                         if unsafe { !#system_initialized_flag } {
                             return Err(input);
                         }
+                        let mut inputs_producer = unsafe { #task_inputs_queue.producer() };
+                        let mut ready_producer = unsafe { #ready_queue_name.producer() };
                         // enqueue inputs
                         inputs_producer.enqueue(input)?;
                         // enqueue task to ready queue

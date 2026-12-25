@@ -163,7 +163,7 @@ fn generate_dispatcher_tasks(sub_analysis: &SubAnalysis, queue_path: &Path) -> T
             let prio_ty = &prio_ty;
             quote! {
                 #prio_ty::#task_ident => {
-                    let mut input_consumer = #task_inputs_queue.split().1;
+                    let mut input_consumer = #task_inputs_queue.consumer();
                     let input = input_consumer.dequeue_unchecked();
                     #task_static_handle.assume_init_mut().exec(input);
                 }
@@ -190,7 +190,7 @@ fn generate_dispatcher_tasks(sub_analysis: &SubAnalysis, queue_path: &Path) -> T
 
             #[doc(hidden)]
             #[allow(non_upper_case_globals)]
-            static mut #ready_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
+            static #ready_queue_name: #queue_path<#prio_ty, #ready_queue_size> = #queue_path::new();
 
             #[doc(hidden)]
             #[task( binds = #dispatcher_irq_name , priority = #dispatcher_priority, core = #core_nbr, init = generated)]
@@ -199,7 +199,7 @@ fn generate_dispatcher_tasks(sub_analysis: &SubAnalysis, queue_path: &Path) -> T
             impl RticTask for #dispatcher_task_ty {
                 fn exec(&mut self) {
                     unsafe {
-                        let mut ready_consumer = #ready_queue_name.split().1;
+                        let mut ready_consumer = #ready_queue_name.consumer();
                         while let Some(task) = ready_consumer.dequeue() {
                             match task {
                                 #(#dispatch_match_branches)*
