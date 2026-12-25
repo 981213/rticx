@@ -100,7 +100,7 @@ fn codegen_expands_single_core_sw_app() {
             impl Foo {
                 pub fn spawn (input : < Foo as RticSwTask > :: SpawnInput) -> Result < () , < Foo as RticSwTask > :: SpawnInput > {
                     __rticx_interrupt_free (| | -> Result < () , < Foo as RticSwTask > :: SpawnInput > {
-                        if unsafe { ! __rticx_sw_system_initialized } { return Err (input) ; }
+                        if ! __rticx_sw_system_initialized_core0 . load (core :: sync :: atomic :: Ordering :: Acquire) { return Err (input) ; }
                         let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . producer () } ;
                         let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
@@ -293,7 +293,7 @@ fn codegen_expands_multi_core_sw_app() {
                 pub fn spawn (input : < Task0 as RticSwTask > :: SpawnInput) -> Result < () , < Task0 as RticSwTask > :: SpawnInput > {
                     if mock_current_core_id () != 0 { return Err (input) ; }
                     __rticx_interrupt_free (| | -> Result < () , < Task0 as RticSwTask > :: SpawnInput > {
-                        if unsafe { ! __rticx_sw_system_initialized } { return Err (input) ; }
+                        if ! __rticx_sw_system_initialized_core0 . load (core :: sync :: atomic :: Ordering :: Acquire) { return Err (input) ; }
                         let mut inputs_producer = unsafe { __rticx_internal__Task0__INPUTS . producer () } ;
                         let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
@@ -374,7 +374,7 @@ fn codegen_expands_multi_core_sw_app() {
                 pub fn cross_spawn (input : < Cross as RticSwTask > :: SpawnInput) -> Result < () , Option< < Cross as RticSwTask > :: SpawnInput > > {
                     if mock_current_core_id () != 0 { return Err (Some (input)) ; }
                     __rticx_interrupt_free (| | -> Result < () ,Option< < Cross as RticSwTask > :: SpawnInput> > {
-                        if unsafe { ! __rticx_sw_system_initialized } { return Err (Some(input)) ; }
+                        if ! __rticx_sw_system_initialized_core1 . load (core :: sync :: atomic :: Ordering :: Acquire) || ! __rticx_sw_system_initialized_core0 . load (core :: sync :: atomic :: Ordering :: Acquire) { return Err (Some (input)) ; }
                         let mut inputs_producer = unsafe { __rticx_internal__Cross__INPUTS . producer () } ;
                         let mut ready_producer = unsafe { __rticx_internal__Core1Prio3Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input).map_err(Option::Some) ? ;

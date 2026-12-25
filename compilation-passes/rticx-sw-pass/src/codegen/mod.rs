@@ -44,6 +44,13 @@ impl<'a> CodeGen<'a> {
         };
         let mod_visibility = &self.app.mod_visibility;
         let mod_ident = &self.app.mod_ident;
+        let init_flags = self.app.sub_apps.iter().map(|sub| {
+            let flag = format_ident!("__rticx_sw_system_initialized_core{}", sub.core);
+            quote! {
+                #[doc(hidden)]
+                static #flag: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+            }
+        });
 
         parse_quote! {
             #mod_visibility mod #mod_ident {
@@ -55,8 +62,8 @@ impl<'a> CodeGen<'a> {
                 #local_pend_fns
                 // (optional) Cross Core interrupt pending
                 #cross_pend_fns
-                /// Flag set to true after system initialization completes
-                static mut __rticx_sw_system_initialized: bool = false;
+                /// Per-core flags set to true after system initialization completes
+                #(#init_flags)*
             }
         }
     }
@@ -273,7 +280,15 @@ impl SoftwareTask {
             })
         };
 
-        let system_initialized_flag = format_ident!("__rticx_sw_system_initialized");
+        let system_initialized_flag =
+            format_ident!("__rticx_sw_system_initialized_core{}", self.params.core);
+        let spawner_initialized_flag = cross.then(|| {
+            format_ident!(
+                "__rticx_sw_system_initialized_core{}",
+                self.params.spawn_by
+            )
+        });
+        let atomic_ordering_path: Path = parse_quote!(core::sync::atomic::Ordering);
         generate_spawn_api(&SpawnApiParams {
             task_name,
             inputs_ty: &inputs_ty,
@@ -281,7 +296,9 @@ impl SoftwareTask {
             ready_queue_name: &ready_queue_name,
             queue_path,
             queue_buffer_size,
+            atomic_ordering_path: &atomic_ordering_path,
             system_initialized_flag: &system_initialized_flag,
+            spawner_initialized_flag: spawner_initialized_flag.as_ref(),
             cross,
             pend_stmt,
             core_check,

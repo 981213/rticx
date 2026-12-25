@@ -129,7 +129,7 @@ fn codegen_expands_single_core_sw_app() {
             impl Foo {
                 pub fn spawn (input : < Foo as RticAsyncTask > :: SpawnInput) -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
                     __rticx_interrupt_free (| | -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
-                        if unsafe { ! __rticx_async_system_initialized } { return Err (input) ; }
+                        if ! __rticx_async_system_initialized_core0 . load (rticx_async :: portable_atomic :: Ordering :: Acquire) { return Err (input) ; }
                         let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . producer () } ;
                         let mut ready_producer = unsafe { __rticx_internal__Core0Prio2Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;
@@ -591,7 +591,7 @@ fn codegen_expands_prio_0_executor() {
             impl Foo {
                 pub fn spawn (input : < Foo as RticAsyncTask > :: SpawnInput) -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
                     __rticx_interrupt_free (| | -> Result < () , < Foo as RticAsyncTask > :: SpawnInput > {
-                        if unsafe { ! __rticx_async_system_initialized } { return Err (input) ; }
+                        if ! __rticx_async_system_initialized_core0 . load (rticx_async :: portable_atomic :: Ordering :: Acquire) { return Err (input) ; }
                         let mut inputs_producer = unsafe { __rticx_internal__Foo__INPUTS . producer () } ;
                         let mut ready_producer = unsafe { __rticx_internal__Core0Prio0Tasks__RQ . producer () } ;
                         inputs_producer . enqueue (input) ? ;

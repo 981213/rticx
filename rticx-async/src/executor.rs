@@ -128,11 +128,11 @@ impl ExecSlotPtr {
     }
 
     pub fn store(&self, p: *const ()) {
-        self.ptr.store(p as *mut (), Ordering::Relaxed);
+        self.ptr.store(p as *mut (), Ordering::Release);
     }
 
     fn as_ptr(&self) -> *const () {
-        self.ptr.load(Ordering::Relaxed)
+        self.ptr.load(Ordering::Acquire)
     }
 }
 
@@ -146,5 +146,24 @@ pub unsafe fn recover_slot<F: Future<Output = ()> + 'static, T, I>(
     _witness: fn(T, I) -> F,
     ptr: &'static ExecSlotPtr,
 ) -> &'static ExecSlot<F> {
-    unsafe { &*(ptr.as_ptr() as *const ExecSlot<F>) }
+    let p = ptr.as_ptr() as *const ExecSlot<F>;
+    assert!(
+        !p.is_null(),
+        "ExecSlotPtr has not been initialized before recover_slot"
+    );
+    unsafe { &*p }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn sample_task(_t: &mut (), _i: ()) {}
+
+    #[test]
+    #[should_panic(expected = "ExecSlotPtr has not been initialized")]
+    fn recover_slot_panics_when_uninitialized() {
+        static PTR: ExecSlotPtr = ExecSlotPtr::new();
+        let _ = unsafe { recover_slot(sample_task, &PTR) };
+    }
 }

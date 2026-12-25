@@ -76,10 +76,11 @@ impl RticPass for SoftwarePass {
         "SoftwareTasks"
     }
 
-    fn main_injection(&self, point: &MainInjectionPoint, _core: u32) -> Option<TokenStream> {
+    fn main_injection(&self, point: &MainInjectionPoint, core: u32) -> Option<TokenStream> {
         if matches!(point, MainInjectionPoint::BeforePostInit) && *self.has_tasks.borrow() {
+            let flag = format_ident!("__rticx_sw_system_initialized_core{core}");
             Some(quote::quote! {
-                unsafe { __rticx_sw_system_initialized = true; }
+                #flag.store(true, core::sync::atomic::Ordering::Release);
             })
         } else {
             None

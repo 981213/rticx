@@ -67,6 +67,15 @@ impl<'a> CodeGen<'a> {
         self.push_slot_inits();
 
         let async_prio_limit = self.generate_async_prio_limit();
+        let async_runtime_path = self.backend.async_runtime_path();
+        let init_flags = self.app.sub_apps.iter().map(|sub| {
+            let flag = format_ident!("__rticx_async_system_initialized_core{}", sub.core);
+            quote! {
+                #[doc(hidden)]
+                static #flag: #async_runtime_path::portable_atomic::AtomicBool =
+                    #async_runtime_path::portable_atomic::AtomicBool::new(false);
+            }
+        });
 
         parse_quote! {
             #mod_visibility mod #mod_ident {
@@ -77,8 +86,8 @@ impl<'a> CodeGen<'a> {
                 #wake_pend_fns
                 #cross_pend_fns
                 #async_prio_limit
-                /// Flag set to true after system initialization completes
-                static mut __rticx_async_system_initialized: bool = false;
+                /// Per-core flags set to true after system initialization completes
+                #(#init_flags)*
             }
         }
     }
@@ -702,7 +711,10 @@ impl AsyncTask {
             }
         });
 
-        let system_initialized_flag = format_ident!("__rticx_async_system_initialized");
+        let async_rt = backend.async_runtime_path();
+        let atomic_ordering_path: Path = parse_quote!(#async_rt::portable_atomic::Ordering);
+        let system_initialized_flag =
+            format_ident!("__rticx_async_system_initialized_core{}", self.params.core);
         generate_spawn_api(&SpawnApiParams {
             task_name,
             inputs_ty: &inputs_ty,
@@ -710,7 +722,9 @@ impl AsyncTask {
             ready_queue_name: &ready_queue_name,
             queue_path,
             queue_buffer_size,
+            atomic_ordering_path: &atomic_ordering_path,
             system_initialized_flag: &system_initialized_flag,
+            spawner_initialized_flag: None,
             cross: false,
             // The priority-0 idle executor busy-polls its queues, so no
             // interrupt needs to be pended here.
@@ -771,7 +785,16 @@ impl AsyncTask {
             })
         };
 
-        let system_initialized_flag = format_ident!("__rticx_async_system_initialized");
+        let async_rt = backend.async_runtime_path();
+        let atomic_ordering_path: Path = parse_quote!(#async_rt::portable_atomic::Ordering);
+        let system_initialized_flag =
+            format_ident!("__rticx_async_system_initialized_core{}", self.params.core);
+        let spawner_initialized_flag = cross.then(|| {
+            format_ident!(
+                "__rticx_async_system_initialized_core{}",
+                self.params.spawn_by
+            )
+        });
         generate_spawn_api(&SpawnApiParams {
             task_name,
             inputs_ty: &inputs_ty,
@@ -779,7 +802,9 @@ impl AsyncTask {
             ready_queue_name: &ready_queue_name,
             queue_path,
             queue_buffer_size,
+            atomic_ordering_path: &atomic_ordering_path,
             system_initialized_flag: &system_initialized_flag,
+            spawner_initialized_flag: spawner_initialized_flag.as_ref(),
             cross,
             pend_stmt,
             core_check,

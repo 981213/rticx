@@ -89,8 +89,10 @@ impl RticPass for AsyncPass {
         match point {
             MainInjectionPoint::BeforePostInit => {
                 if *self.has_tasks.borrow() {
+                    let flag = format_ident!("__rticx_async_system_initialized_core{core}");
+                    let async_rt = self.backend.async_runtime_path();
                     Some(quote::quote! {
-                        unsafe { __rticx_async_system_initialized = true; }
+                        #flag.store(true, #async_rt::portable_atomic::Ordering::Release);
                     })
                 } else {
                     None

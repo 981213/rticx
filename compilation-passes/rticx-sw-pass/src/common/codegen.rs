@@ -141,9 +141,15 @@ pub struct SpawnApiParams<'a> {
     pub queue_path: &'a Path,
     /// The input queue is a ring buffer of `capacity + 1` slots.
     pub queue_buffer_size: usize,
-    /// The "system initialized" flag static ident
-    /// (`__rticx_sw_system_initialized` / `__rticx_async_system_initialized`).
+    /// Path to the atomic Ordering type (e.g. `core::sync::atomic::Ordering` or
+    /// `<async_rt>::portable_atomic::Ordering`).
+    pub atomic_ordering_path: &'a Path,
+    /// Target core's "system initialized" `AtomicBool` static ident.
     pub system_initialized_flag: &'a Ident,
+    /// Spawner core's "system initialized" `AtomicBool` static ident (for
+    /// cross-core spawns, ensuring neither spawner nor target core is still
+    /// running `#[init]`).
+    pub spawner_initialized_flag: Option<&'a Ident>,
     /// Generate `cross_spawn` (cross-core) instead of `spawn` (core-local).
     pub cross: bool,
     /// The interrupt-pending statement, e.g.
@@ -164,12 +170,28 @@ pub fn generate_spawn_api(p: &SpawnApiParams) -> TokenStream {
     let ready_queue_name = p.ready_queue_name;
     let queue_path = p.queue_path;
     let queue_buffer_size = p.queue_buffer_size;
+    let ordering = p.atomic_ordering_path;
     let system_initialized_flag = p.system_initialized_flag;
     let critical_section_fn = format_ident!("{}", rticx_core::rticx_functions::INTERRUPT_FREE_FN);
     let core_check = &p.core_check;
     let pend_stmt = &p.pend_stmt;
 
     if p.cross {
+        let init_check = if let Some(spawner_flag) = p.spawner_initialized_flag {
+            quote! {
+                if !#system_initialized_flag.load(#ordering::Acquire)
+                    || !#spawner_flag.load(#ordering::Acquire)
+                {
+                    return Err(Some(input));
+                }
+            }
+        } else {
+            quote! {
+                if !#system_initialized_flag.load(#ordering::Acquire) {
+                    return Err(Some(input));
+                }
+            }
+        };
         quote! {
             static #task_inputs_queue: #queue_path<#inputs_ty, #queue_buffer_size> = #queue_path::new();
 
@@ -186,9 +208,7 @@ pub fn generate_spawn_api(p: &SpawnApiParams) -> TokenStream {
                     #core_check
                     // need to protect by a critical section because many producers of different priorities can spawn/enqueue this task
                     #critical_section_fn(|| -> Result<(), Option<#inputs_ty>>  {
-                        if unsafe { !#system_initialized_flag } {
-                            return Err(Some(input));
-                        }
+                        #init_check
                         let mut inputs_producer = unsafe { #task_inputs_queue.producer() };
                         let mut ready_producer = unsafe { #ready_queue_name.producer() };
                         // enqueue inputs
@@ -210,7 +230,7 @@ pub fn generate_spawn_api(p: &SpawnApiParams) -> TokenStream {
                     #core_check
                     // need to protect by a critical section because many producers of different priorities can spawn/enqueue this task
                     #critical_section_fn(|| -> Result<(), #inputs_ty>  {
-                        if unsafe { !#system_initialized_flag } {
+                        if !#system_initialized_flag.load(#ordering::Acquire) {
                             return Err(input);
                         }
                         let mut inputs_producer = unsafe { #task_inputs_queue.producer() };
