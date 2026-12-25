@@ -392,3 +392,126 @@ fn duplicate_impls_same_trait_error() {
     let err = App::parse(args, module).expect_err("duplicate impl must fail");
     assert!(err.to_string().contains("duplicate `impl RticTask`"));
 }
+
+#[test]
+fn non_task_and_generic_trait_impls_are_preserved() {
+    let module: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            struct Helper(u32);
+
+            impl Default for Helper {
+                fn default() -> Self {
+                    Self(0)
+                }
+            }
+
+            impl From<u8> for Helper {
+                fn from(v: u8) -> Self {
+                    Self(v as u32)
+                }
+            }
+
+            impl From<u16> for Helper {
+                fn from(v: u16) -> Self {
+                    Self(v as u32)
+                }
+            }
+
+            #[init]
+            fn init() -> TaskInits {
+                TaskInits { foo: Foo }
+            }
+
+            #[task(binds = UART, priority = 1)]
+            struct Foo;
+
+            impl RticTask for Foo {
+                fn exec(&mut self) {}
+            }
+
+            impl Drop for Foo {
+                fn drop(&mut self) {}
+            }
+        }
+    };
+    let args: TokenStream = quote!(device = mypac);
+    let app = App::parse(args, module).expect("non-task trait impls must be preserved");
+    let rendered = app
+        .other_code
+        .iter()
+        .map(|i| i.to_token_stream().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rendered.contains("impl Default for Helper"), "{rendered}");
+    assert!(rendered.contains("impl From < u8 > for Helper"), "{rendered}");
+    assert!(rendered.contains("impl From < u16 > for Helper"), "{rendered}");
+    assert!(rendered.contains("impl Drop for Foo"), "{rendered}");
+}
+
+#[test]
+fn idle_defaults_to_priority_zero_and_rejects_priority_and_binds() {
+    let args: TokenStream = quote!(device = mypac);
+    let ok_mod: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[init]
+            fn init() -> TaskInits { TaskInits { idle: Idle } }
+
+            #[idle]
+            struct Idle;
+
+            impl RticIdleTask for Idle {
+                fn exec(&mut self) -> ! { loop {} }
+            }
+        }
+    };
+    let app = App::parse(args.clone(), ok_mod).expect("valid idle");
+    let idle = app.sub_apps[0].idle.as_ref().expect("idle present");
+    assert_eq!(idle.args.priority, 0);
+    assert!(idle.args.binds.is_none());
+
+    let bad_prio: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[init]
+            fn init() -> TaskInits { TaskInits { idle: Idle } }
+            #[idle(priority = 2)]
+            struct Idle;
+        }
+    };
+    assert!(App::parse(args.clone(), bad_prio).is_err());
+
+    let bad_binds: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[init]
+            fn init() -> TaskInits { TaskInits { idle: Idle } }
+            #[idle(binds = UART)]
+            struct Idle;
+        }
+    };
+    assert!(App::parse(args, bad_binds).is_err());
+}
+
+#[test]
+fn out_of_range_core_and_zero_cores_error() {
+    let err = AppArgs::parse(quote!(device = mypac, cores = 0)).expect_err("cores = 0 must fail");
+    assert!(err.to_string().contains("at least 1"));
+
+    let module: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[init]
+            fn init() -> TaskInits { TaskInits {} }
+
+            #[task(binds = UART, priority = 1, core = 1)]
+            struct BadCoreTask;
+        }
+    };
+    let err = App::parse(quote!(device = mypac), module).expect_err("core >= cores must fail");
+    assert!(err.to_string().contains("core = 1"));
+}
+
+#[test]
+fn duplicate_attribute_argument_errors() {
+    use rticx_core::parser::ast::TaskArgs;
+    let meta: syn::Meta = syn::parse_quote!(task(binds = UART, priority = 1, priority = 2));
+    let err = TaskArgs::parse(meta).expect_err("duplicate key must fail");
+    assert!(err.to_string().contains("duplicate attribute argument `priority`"));
+}

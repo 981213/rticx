@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use proc_macro2::Span;
-use quote::format_ident;
 use syn::{Ident, Item, ItemFn, ItemImpl, ItemStruct, ItemUse, Type, spanned::Spanned};
 
 use ast::*;
@@ -40,10 +39,9 @@ impl App {
         // but it is not decided yet how this will be handled
         let mut idles = Vec::new();
         let mut task_structs = Vec::new();
-        let mut task_impls: HashMap<String, Vec<ItemImpl>> = HashMap::new();
+        let mut candidate_impls: Vec<(String, ItemImpl)> = Vec::new();
         let mut user_includes = Vec::new();
         let mut other_code = Vec::new();
-        let mut errors = Vec::new();
         let app_mod_items = module
             .content
             .ok_or(syn::Error::new(span, "Empty app module."))?
@@ -73,23 +71,7 @@ impl App {
                 }
                 Item::Impl(impl_item) => {
                     if let Some(implementor) = Self::capture_trait_impl(&impl_item) {
-                        let impls = task_impls.entry(implementor.clone()).or_default();
-                        if let Some(existing) = impls.iter().find(|existing| {
-                            Self::impl_trait_str(existing) == Self::impl_trait_str(&impl_item)
-                        }) {
-                            let trait_str =
-                                Self::impl_trait_str(&impl_item).unwrap_or_else(|| "?".to_string());
-                            let mut error = syn::Error::new(
-                                impl_item.span(),
-                                format!("duplicate `impl {trait_str}` for `{implementor}`"),
-                            );
-                            error.combine(syn::Error::new(
-                                existing.span(),
-                                "first impl defined here",
-                            ));
-                            errors.push(error);
-                        }
-                        impls.push(impl_item);
+                        candidate_impls.push((implementor, impl_item));
                     } else {
                         other_code.push(impl_item.into())
                     }
@@ -99,15 +81,17 @@ impl App {
             }
         }
 
-        if let Some(error) = Self::combine_errors(errors) {
-            return Err(error);
-        }
+        let mut shared = Self::construct_shared_resources(shared_resources, args.cores)?;
+        let mut inits = Self::construct_inits(inits, span, args.cores)?;
+        let mut post_inits = Self::construct_post_inits(post_inits, args.cores)?;
+        let mut idles = Self::construct_idle_tasks(idles, &mut candidate_impls, args.cores)?;
+        let mut tasks = Self::construct_rtic_tasks(task_structs, &mut candidate_impls, args.cores)?;
 
-        let mut shared = Self::construct_shared_resources(shared_resources)?;
-        let mut inits = Self::construct_inits(inits, span)?;
-        let mut post_inits = Self::construct_post_inits(post_inits)?;
-        let mut idles = Self::construct_idle_tasks(idles, &task_impls)?;
-        let mut tasks = Self::construct_rtic_tasks(task_structs, &task_impls)?;
+        // Preserve any trait impl blocks not consumed by a `#[task]` or `#[idle]`
+        // (e.g. `impl Default`, `impl Drop`, `impl From<T>`, helper traits).
+        for (_, impl_item) in candidate_impls {
+            other_code.push(impl_item.into());
+        }
 
         // partition into sub_applications
         let mut sub_apps = Vec::with_capacity(args.cores as usize);
@@ -194,22 +178,56 @@ impl App {
             .map(|segment| segment.ident.to_string())
     }
 
-    fn combine_errors(mut errors: Vec<syn::Error>) -> Option<syn::Error> {
-        let mut combined = errors.pop()?;
-        for error in errors {
-            combined.combine(error);
+    fn take_matching_impl(
+        candidate_impls: &mut Vec<(String, ItemImpl)>,
+        implementor: &str,
+        trait_name: &str,
+    ) -> syn::Result<Option<ItemImpl>> {
+        let mut found: Option<ItemImpl> = None;
+        let mut i = 0;
+        while i < candidate_impls.len() {
+            let matches = candidate_impls[i].0 == implementor
+                && Self::impl_trait_str(&candidate_impls[i].1).as_deref() == Some(trait_name);
+            if matches {
+                let (_, impl_item) = candidate_impls.remove(i);
+                if let Some(existing) = &found {
+                    let mut error = syn::Error::new(
+                        impl_item.span(),
+                        format!("duplicate `impl {trait_name}` for `{implementor}`"),
+                    );
+                    error.combine(syn::Error::new(existing.span(), "first impl defined here"));
+                    return Err(error);
+                }
+                found = Some(impl_item);
+            } else {
+                i += 1;
+            }
         }
-        Some(combined)
+        Ok(found)
+    }
+
+    fn check_core_in_range(kind: &str, name: &Ident, core: u32, cores: u32) -> syn::Result<()> {
+        if core >= cores {
+            return Err(syn::Error::new(
+                name.span(),
+                format!(
+                    "{kind} `{name}` has `core = {core}`, but the application only has {cores} core(s)."
+                ),
+            ));
+        }
+        Ok(())
     }
 
     fn construct_shared_resources(
         shared_resources: Vec<(ItemStruct, usize)>,
+        cores: u32,
     ) -> syn::Result<HashMap<u32, SharedResources>> {
         let mut out = HashMap::new();
         for (mut strct, attr_idx) in shared_resources {
             // remove the #[shared] attribute
             let attr = strct.attrs.remove(attr_idx);
             let args = SharedResourcesArgs::parse(attr.meta)?;
+            Self::check_core_in_range("`#[shared]` struct", &strct.ident, args.core, cores)?;
             if out.contains_key(&args.core) {
                 return Err(syn::Error::new(
                     strct.ident.span(),
@@ -249,24 +267,23 @@ impl App {
     /// The returned tasks are already split between hardware and software tasks
     fn construct_rtic_tasks(
         task_structs: Vec<(ItemStruct, usize)>,
-        task_impls: &HashMap<String, Vec<ItemImpl>>,
+        candidate_impls: &mut Vec<(String, ItemImpl)>,
+        cores: u32,
     ) -> syn::Result<HashMap<u32, Vec<RticTask>>> {
         let mut out = HashMap::new();
         for (mut task_struct, attr_idx) in task_structs {
             // parse the task attribute args
             let attr = task_struct.attrs.remove(attr_idx);
             let args = TaskArgs::parse(attr.meta)?;
+            Self::check_core_in_range("`#[task]`", &task_struct.ident, args.core, cores)?;
 
-            // find the task struct impl and verify its trait matches the task_trait
+            // find and consume the task struct impl whose trait matches `task_trait`
             let trait_name = args.task_trait.to_string();
-            let struct_impl = task_impls
-                .get(&task_struct.ident.to_string())
-                .and_then(|impls| {
-                    impls.iter().find(|impl_item| {
-                        Self::impl_trait_str(impl_item).as_deref() == Some(trait_name.as_str())
-                    })
-                })
-                .cloned();
+            let struct_impl = Self::take_matching_impl(
+                candidate_impls,
+                &task_struct.ident.to_string(),
+                &trait_name,
+            )?;
 
             let tasks = out.entry(args.core).or_insert_with(Vec::new);
             let task = RticTask {
@@ -281,24 +298,23 @@ impl App {
 
     fn construct_idle_tasks(
         idles: Vec<(ItemStruct, usize)>,
-        task_impls: &HashMap<String, Vec<ItemImpl>>,
+        candidate_impls: &mut Vec<(String, ItemImpl)>,
+        cores: u32,
     ) -> syn::Result<HashMap<u32, IdleTask>> {
         let mut out = HashMap::new();
         for (mut idle_struct, init_attr_idx) in idles {
-            // find the task struct impl and verify its trait is RticIdleTask
-            let struct_impl = task_impls
-                .get(&idle_struct.ident.to_string())
-                .and_then(|impls| {
-                    impls.iter().find(|impl_item| {
-                        Self::impl_trait_str(impl_item).as_deref() == Some(IDLE_TRAIT_TY)
-                    })
-                })
-                .cloned();
-
             // remove the #[idle]
             let attrs = idle_struct.attrs.remove(init_attr_idx);
-            let mut args = TaskArgs::parse(attrs.meta)?;
-            args.task_trait = format_ident!("{IDLE_TRAIT_TY}"); // correct the trait type for idle
+            let args = TaskArgs::parse_idle(attrs.meta)?;
+            Self::check_core_in_range("`#[idle]`", &idle_struct.ident, args.core, cores)?;
+
+            // find and consume the task struct impl whose trait is RticIdleTask
+            let struct_impl = Self::take_matching_impl(
+                candidate_impls,
+                &idle_struct.ident.to_string(),
+                IDLE_TRAIT_TY,
+            )?;
+
             let core = args.core;
             if out.contains_key(&core) {
                 return Err(syn::Error::new(
@@ -319,6 +335,7 @@ impl App {
     fn construct_inits(
         inits: Vec<(ItemFn, usize)>,
         module_span: Span,
+        cores: u32,
     ) -> syn::Result<HashMap<u32, InitTask>> {
         if inits.is_empty() {
             return Err(syn::Error::new(
@@ -332,6 +349,7 @@ impl App {
             // remove the [#init]
             let attr = init_fn.attrs.remove(init_attr_idx);
             let args = InitTaskArgs::parse(attr.meta)?;
+            Self::check_core_in_range("`#[init]` function", &init_fn.sig.ident, args.core, cores)?;
             if out.contains_key(&args.core) {
                 return Err(syn::Error::new(
                     init_fn.sig.ident.span(),
@@ -352,11 +370,18 @@ impl App {
 
     fn construct_post_inits(
         post_inits: Vec<(ItemFn, usize)>,
+        cores: u32,
     ) -> syn::Result<HashMap<u32, PostInitTask>> {
         let mut out = HashMap::new();
         for (mut post_init_fn, init_attr_idx) in post_inits {
             let attr = post_init_fn.attrs.remove(init_attr_idx);
             let args = InitTaskArgs::parse(attr.meta)?;
+            Self::check_core_in_range(
+                "`#[post_init]` function",
+                &post_init_fn.sig.ident,
+                args.core,
+                cores,
+            )?;
             if out.contains_key(&args.core) {
                 return Err(syn::Error::new(
                     post_init_fn.sig.ident.span(),

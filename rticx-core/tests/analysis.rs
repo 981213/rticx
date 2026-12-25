@@ -179,3 +179,67 @@ fn analysis_collects_task_traits() {
     let analysis = Analysis::run(&mut app).expect("analysis succeeds");
     assert!(analysis.task_traits.iter().any(|t| t == "CustomTrait"));
 }
+
+#[test]
+fn analysis_validates_idle_shared_and_missing_shared_struct() {
+    let args: proc_macro2::TokenStream = quote::quote!(device = mypac);
+
+    let idle_missing_field: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[shared]
+            struct Shared { pub counter: u32 }
+            #[init]
+            fn init() -> (Shared, TaskInits) { loop {} }
+            #[idle(shared = [typo])]
+            struct Idle;
+        }
+    };
+    let mut app = App::parse(args.clone(), idle_missing_field).expect("parse ok");
+    let err = Analysis::run(&mut app).expect_err("missing idle resource must fail");
+    assert!(err.to_string().contains("typo"));
+
+    let no_shared_struct: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[init]
+            fn init() -> TaskInits { loop {} }
+            #[task(binds = UART, priority = 1, shared = [counter])]
+            struct UartTask;
+        }
+    };
+    let mut app = App::parse(args, no_shared_struct).expect("parse ok");
+    let err = Analysis::run(&mut app).expect_err("shared without #[shared] must fail");
+    assert!(err.to_string().contains("no `#[shared]` struct"));
+}
+
+#[test]
+fn analysis_rejects_duplicate_binds_and_duplicate_shared_in_task() {
+    let args: proc_macro2::TokenStream = quote::quote!(device = mypac);
+
+    let dup_binds: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[init]
+            fn init() -> TaskInits { loop {} }
+            #[task(binds = UART, priority = 1)]
+            struct TaskA;
+            #[task(binds = UART, priority = 2)]
+            struct TaskB;
+        }
+    };
+    let mut app = App::parse(args.clone(), dup_binds).expect("parse ok");
+    let err = Analysis::run(&mut app).expect_err("duplicate binds must fail");
+    assert!(err.to_string().contains("UART"));
+
+    let dup_shared: syn::ItemMod = syn::parse_quote! {
+        mod app {
+            #[shared]
+            struct Shared { pub counter: u32 }
+            #[init]
+            fn init() -> (Shared, TaskInits) { loop {} }
+            #[task(binds = UART, priority = 1, shared = [counter, counter])]
+            struct TaskA;
+        }
+    };
+    let mut app = App::parse(args, dup_shared).expect("parse ok");
+    let err = Analysis::run(&mut app).expect_err("duplicate shared in task must fail");
+    assert!(err.to_string().contains("duplicate shared resource"));
+}

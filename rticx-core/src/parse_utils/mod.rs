@@ -2,7 +2,7 @@
 
 use proc_macro2::{Punct, Spacing, TokenStream as TokenStream2};
 use quote::{ToTokens, TokenStreamExt, format_ident, quote};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use syn::{
     Attribute, Expr, ExprLit, Ident, Lit, Meta, Path, parse::Parser, parse_quote, spanned::Spanned,
 };
@@ -11,7 +11,7 @@ use syn::{
 pub struct RticAttr {
     /// Attribute name, e.g. `task` for `#[task(...)]`
     pub name: Ident,
-    pub elements: HashMap<String, Expr>,
+    pub elements: BTreeMap<String, Expr>,
 }
 
 impl RticAttr {
@@ -31,7 +31,7 @@ impl RticAttr {
         match meta {
             Meta::Path(_) => Ok(Self {
                 name,
-                elements: HashMap::new(),
+                elements: BTreeMap::new(),
             }),
             Meta::List(list) => Self::parse_from_tokens(list.tokens.clone(), name),
             Meta::NameValue(nv) => Err(syn::Error::new(
@@ -43,16 +43,27 @@ impl RticAttr {
 
     /// Parse the tokenstream representation of the arguments of an #[app(arg1="val1", ...)] or #[task(core=N, param=M...)] macro attribute
     pub fn parse_from_tokens(tokens: TokenStream2, name: Ident) -> syn::Result<Self> {
-        let mut elements = HashMap::new();
+        let mut elements = BTreeMap::new();
         syn::meta::parser(|meta| {
+            let ident = meta.path.get_ident().ok_or_else(|| {
+                syn::Error::new(
+                    meta.path.span(),
+                    "attribute argument key must be a single identifier",
+                )
+            })?;
             let value: syn::Expr = meta
                 .value()
                 // Try parsing the assignment operator. On failure, set value = ().
                 .map(|v| v.parse())
                 .unwrap_or_else(|_| Ok(parse_quote!(())))?;
-            if let Some(ident) = meta.path.get_ident() {
-                elements.insert(ident.to_string(), value);
+            let key = ident.to_string();
+            if elements.contains_key(&key) {
+                return Err(syn::Error::new(
+                    ident.span(),
+                    format!("duplicate attribute argument `{key}`"),
+                ));
             }
+            elements.insert(key, value);
             Ok(())
         })
         .parse2(tokens)?;

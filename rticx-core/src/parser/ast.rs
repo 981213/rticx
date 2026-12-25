@@ -84,6 +84,30 @@ impl TaskArgs {
             init_generated,
         })
     }
+
+    pub fn parse_idle(args: Meta) -> syn::Result<Self> {
+        let mut attr = RticAttr::from_meta(&args)?;
+        attr.ensure_supported(&["shared", "core", "init"])?;
+
+        let shared = attr.take_ident_array("shared")?.unwrap_or_default();
+        let core = attr.take_u32("core")?.unwrap_or_default();
+        let init_generated = match attr.take_expr("init") {
+            None => false,
+            Some(Expr::Path(p)) if p.path.is_ident("generated") => true,
+            Some(other) => {
+                return Err(syn::Error::new(other.span(), "expected `init = generated`"));
+            }
+        };
+
+        Ok(Self {
+            binds: None,
+            priority: 0,
+            shared,
+            core,
+            task_trait: format_ident!("{}", crate::rticx_traits::IDLE_TRAIT_TY),
+            init_generated,
+        })
+    }
 }
 
 /// Alias for hardware task
@@ -189,6 +213,12 @@ impl AppArgs {
 
         // parse the number of cores
         let cores = attr.take_u32("cores")?.unwrap_or(1);
+        if cores == 0 {
+            return Err(syn::Error::new(
+                args_span,
+                "The `cores` argument must be at least 1.",
+            ));
+        }
 
         // parse the path(s) to PAC(s)
         let device = attr
