@@ -30,6 +30,7 @@ pub(crate) fn get_resource_proxy_lock_fn(
     app_info: &SubApp,
     resource: &SharedElement,
     static_mut_shared_resources: &syn::Ident,
+    shared_resources_ty: &syn::Ident,
 ) -> ImplItemFn {
     let ceiling = resource.priority;
     let resource_ident = &resource.ident;
@@ -39,9 +40,14 @@ pub(crate) fn get_resource_proxy_lock_fn(
 
             const CEILING: u16 = #ceiling; // resource priority ceiling
             let task_priority = TASK_PRIORITY; // running task priority
-            let resource_ptr = unsafe { // get a mut pointer to the resource
-                &mut #static_mut_shared_resources.assume_init_mut().#resource_ident
-            } as *mut _;
+            // Project a raw pointer directly to the field without creating an
+            // intermediate `&mut Shared` before the priority ceiling is raised,
+            // avoiding aliasing UB under nested field locks or preemption.
+            let resource_ptr: *mut Self::ResourceType = unsafe {
+                let __shared_ptr = core::ptr::addr_of_mut!(#static_mut_shared_resources)
+                    .cast::<#shared_resources_ty>();
+                core::ptr::addr_of_mut!((*__shared_ptr).#resource_ident)
+            };
             // IMPLEMENTOR RESPONSIBILITY: continue lock implementation here
             // call for example <distro>::export::lock(resource_ptr, task_priority, ...., f)
         }

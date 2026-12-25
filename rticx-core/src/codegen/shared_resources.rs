@@ -25,6 +25,7 @@ impl SharedResources {
         app_info: &SubApp,
     ) -> TokenStream2 {
         let static_mut_shared_resources = self.name_uppercase();
+        let shared_resources_ty = &self.strct.ident;
         let proxies = self.resources.iter().map(|element| {
             let element_name = &element.ident;
             let element_ty = &element.ty;
@@ -38,6 +39,7 @@ impl SharedResources {
                 app_info,
                 element,
                 &static_mut_shared_resources,
+                shared_resources_ty,
             );
 
             quote! {

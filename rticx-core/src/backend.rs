@@ -64,7 +64,10 @@ pub trait CorePassBackend {
     ///     fn lock<R>(&mut self, f: impl FnOnce(&mut Self::ResourceType) -> R) -> R {
     ///         const CEILING: u16 = 3u16; // resource ceiling
     ///         let task_priority = TASK_PRIORITY;
-    ///         let resource_ptr = unsafe { &mut SHARED.assume_init_mut().resource1 };
+    ///         let resource_ptr: *mut Self::ResourceType = unsafe {
+    ///             let __shared_ptr = core::ptr::addr_of_mut!(SHARED).cast::<Shared>();
+    ///             core::ptr::addr_of_mut!((*__shared_ptr).resource1)
+    ///         };
     ///         /* TODO: HARDWARE-SPECIFIC CODE COMES HERE */
     ///     }
     /// }

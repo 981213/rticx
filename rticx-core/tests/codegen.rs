@@ -456,3 +456,97 @@ fn codegen_expands_multi_core_app() {
         "implements_rtic_idle_task check fn",
     );
 }
+
+#[test]
+fn resource_proxy_projects_raw_field_pointer_without_mut_shared_ref() {
+    use rticx_core::{Analysis, App, AppArgs, CorePassBackend, RticTask, SubAnalysis, SubApp};
+    use syn::{Ident, parse_quote};
+
+    struct ExtendingLockBackend;
+
+    impl CorePassBackend for ExtendingLockBackend {
+        fn post_init(
+            &self,
+            _: &AppArgs,
+            _: &SubApp,
+            _: &SubAnalysis,
+        ) -> Option<proc_macro2::TokenStream> {
+            None
+        }
+        fn generate_resource_proxy_lock_impl(
+            &self,
+            _: &AppArgs,
+            _: &SubApp,
+            mut incomplete_lock_fn: syn::ImplItemFn,
+        ) -> syn::ImplItemFn {
+            let tail: syn::Block = parse_quote!({ f(unsafe { &mut *resource_ptr }) });
+            incomplete_lock_fn.block.stmts.extend(tail.stmts);
+            incomplete_lock_fn
+        }
+        fn generate_global_definitions(
+            &self,
+            _: &AppArgs,
+            _: &SubApp,
+            _: &SubAnalysis,
+        ) -> Option<proc_macro2::TokenStream> {
+            None
+        }
+        fn wrap_task_execution(
+            &self,
+            _: &RticTask,
+            dispatch: proc_macro2::TokenStream,
+        ) -> Option<proc_macro2::TokenStream> {
+            Some(dispatch)
+        }
+        fn entry_name(&self, _: u32) -> Ident {
+            syn::parse_quote!(main)
+        }
+        fn populate_idle_loop(&self) -> Option<proc_macro2::TokenStream> {
+            None
+        }
+        fn generate_interrupt_free_fn(&self, mut f: syn::ItemFn) -> syn::ItemFn {
+            f.block = parse_quote!({ f() });
+            f
+        }
+        fn pre_codegen_validation(&self, _: &App, _: &Analysis) -> syn::Result<()> {
+            Ok(())
+        }
+        fn generate_enable_global_interrupts(&self) -> Option<proc_macro2::TokenStream> {
+            None
+        }
+    }
+
+    let args = common::single_core_app_args();
+    let module: syn::ItemMod = parse_quote! {
+        mod app {
+            #[shared]
+            struct Shared {
+                pub counter: u32,
+            }
+            #[init]
+            fn init() -> (Shared, TaskInits) { loop {} }
+            #[task(binds = UART, priority = 2, shared = [counter])]
+            struct UartTask;
+        }
+    };
+    let mut app = App::parse(args, module).expect("valid app");
+    let analysis = Analysis::run(&mut app).expect("analysis succeeds");
+    let generated = CodeGen::new(&ExtendingLockBackend, &app, &analysis)
+        .run()
+        .to_string();
+
+    assert_section_present(
+        &generated,
+        quote! {
+            let resource_ptr : * mut Self :: ResourceType = unsafe {
+                let __shared_ptr = core :: ptr :: addr_of_mut ! (SHARED) . cast :: < Shared > () ;
+                core :: ptr :: addr_of_mut ! ((* __shared_ptr) . counter)
+            } ;
+        },
+        "raw field pointer projection in resource proxy lock",
+    );
+    assert!(
+        !generated.contains("SHARED . assume_init_mut"),
+        "lock() must not create &mut Shared via SHARED.assume_init_mut():\n{generated}"
+    );
+}
